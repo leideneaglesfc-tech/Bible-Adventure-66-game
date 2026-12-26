@@ -1,0 +1,209 @@
+import dotenv from 'dotenv';
+dotenv.config();
+
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const ALLOWED_VOICES = new Set(['Charon', 'Fenrir', 'Puck']);
+const MAX_TEXT_LENGTH = 5500;
+const CACHE_LIMIT = 40;
+
+// Audio TTS requires apiVersion: "v1beta"
+const audioAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: {
+      'User-Agent': 'aistudio-build',
+    },
+  },
+});
+
+const audioCache = new Map<string, string>();
+let ttsCooldownUntil = 0;
+
+function parseRetryAfterSeconds(message: string): number {
+  const match = message.match(/retry in\s+(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?/i);
+  if (match) {
+    const h = Number(match[1] || 0);
+    const m = Number(match[2] || 0);
+    const s = Number(match[3] || 0);
+    const total = h * 3600 + m * 60 + s;
+    if (total > 0) return Math.min(86400, Math.max(60, total));
+  }
+  return 900; // default 15 minutes
+}
+
+function setCachedAudio(key: string, base64Wav: string): void {
+  if (audioCache.has(key)) {
+    audioCache.delete(key);
+  }
+  audioCache.set(key, base64Wav);
+  if (audioCache.size > CACHE_LIMIT) {
+    const oldestKey = audioCache.keys().next().value;
+    if (oldestKey) {
+      audioCache.delete(oldestKey);
+    }
+  }
+}
+
+async function createServer() {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+
+  app.post('/api/tts', async (req, res) => {
+    try {
+      const apiKey = process.env.GEMINI_API_KEY;
+      if (!apiKey) {
+        return res.json({
+          fallback: 'browser',
+          code: 'NO_API_KEY',
+          retryAfterSeconds: 300,
+        });
+      }
+
+      const rawText = typeof req.body?.text === 'string' ? req.body.text.trim() : '';
+      const requestedVoice = typeof req.body?.voice === 'string' ? req.body.voice : 'Charon';
+      const voice = ALLOWED_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
+
+      if (!rawText) {
+        return res.status(400).json({ error: 'Please provide text to narrate.' });
+      }
+
+      // Clean inline verse digits so the narrator speaks naturally without reading numbers aloud
+      const speakableText = rawText
+        .replace(/(^|\s)(\d{1,3})([A-Za-z“"‘'])/g, '$1$3')
+        .replace(/(^|\n)\s*\d{1,3}[.):\s]+/g, '$1')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, MAX_TEXT_LENGTH);
+
+      if (!speakableText) {
+        return res.status(400).json({ error: 'No readable text found to narrate.' });
+      }
+
+      const cacheKey = `${voice}::${speakableText}`;
+      const cached = audioCache.get(cacheKey);
+      if (cached) {
+        return res.json({
+          audioBase64: cached,
+          mimeType: 'audio/wav',
+          voice,
+          cached: true,
+        });
+      }
+
+      // Skip calling Gemini while cooling down after a 429 quota limit
+      const remainingMs = ttsCooldownUntil - Date.now();
+      if (remainingMs > 0) {
+        return res.json({
+          fallback: 'browser',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds: Math.ceil(remainingMs / 1000),
+        });
+      }
+
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: [
+          {
+            type: 'text',
+            text: speakableText,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style:
+                  'Warm, deep, expressive male scripture narrator and storyteller. Speak naturally with gentle pacing, subtle human warmth, calm reverence, and natural pauses between sentences—never rushed, flat, or robotic.',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-US',
+              voice,
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        return res.json({
+          fallback: 'browser',
+          code: 'EMPTY_AUDIO',
+          retryAfterSeconds: 60,
+        });
+      }
+
+      setCachedAudio(cacheKey, audio.data);
+
+      return res.json({
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || 'audio/wav',
+        voice,
+      });
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error ? err.message : 'Unable to generate voice narration.';
+      if (/429|RESOURCE_EXHAUSTED|Rate limit/i.test(message)) {
+        const retryAfterSeconds = parseRetryAfterSeconds(message);
+        ttsCooldownUntil = Date.now() + retryAfterSeconds * 1000;
+        console.warn(
+          `TTS quota reached; using browser voice fallback for ${Math.ceil(retryAfterSeconds / 60)}m.`
+        );
+        return res.json({
+          fallback: 'browser',
+          code: 'RATE_LIMITED',
+          retryAfterSeconds,
+        });
+      }
+      console.warn('TTS generation fallback:', message);
+      return res.json({
+        fallback: 'browser',
+        code: /403|PERMISSION_DENIED|API_KEY_INVALID/i.test(message) ? 'AUTH_ERROR' : 'UNAVAILABLE',
+        retryAfterSeconds: 120,
+      });
+    }
+  });
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      const indexFile = path.join(distDir, 'index.html');
+      if (fs.existsSync(indexFile)) {
+        res.sendFile(indexFile);
+      } else {
+        res.status(404).send('Build output not found.');
+      }
+    });
+  }
+
+  const port = Number(process.env.PORT) || 3000;
+  app.listen(port, '0.0.0.0', () => {
+    console.log(`Bible Adventures 66 server listening on http://localhost:${port}`);
+  });
+}
+
+createServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

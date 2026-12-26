@@ -1,0 +1,6 @@
+{
+  "name": "Bible Adventures 66",
+  "description": "An interactive 3D scripture adventure spanning all 66 books and 1,189 chapters, featuring Genesis Chapter 1 playable in 3D, chapter objectives, quizzes, TASK COMPLETE unlocking, and PC/Android controls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
