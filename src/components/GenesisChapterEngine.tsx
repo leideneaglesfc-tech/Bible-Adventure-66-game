@@ -22,6 +22,7 @@ import {
   LivingWorldReveal,
   WorldInteraction,
 } from '../engine/LivingWorld';
+import { SoundscapeHudButton } from './SoundscapeControl';
 import {
   DetailedHumanRig,
   buildDetailedBird,
@@ -38,8 +39,10 @@ import {
   createStoryWeather,
   resolveStoryEnvironment,
 } from '../engine/StoryEnvironment';
+import { getChapterCollectible } from '../data/achievements';
+import { buildHiddenRelicMesh } from '../engine/RelicBuilder';
 import { SceneManager } from '../engine/SceneManager';
-import { ControlMode, CreationMission, GraphicsQuality } from '../types/game';
+import { ControlMode, CreationMission, GraphicsQuality, RelicType } from '../types/game';
 import { soundEngine } from '../utils/audio';
 import { narrationManager } from '../utils/narration';
 import { CustomChapterText } from '../utils/storage';
@@ -53,6 +56,8 @@ interface GenesisChapterEngineProps {
   graphicsQuality: GraphicsQuality;
   soundEnabled: boolean;
   savedChapterText?: CustomChapterText;
+  relicCollected?: boolean;
+  onCollectRelic?: (relicType: RelicType, relicName: string) => void;
   onSaveChapterText: (text: string, label: string) => void;
   onClearChapterText: () => void;
   onToggleControlMode: (mode: ControlMode) => void;
@@ -100,6 +105,8 @@ export function GenesisChapterEngine({
   graphicsQuality,
   soundEnabled,
   savedChapterText,
+  relicCollected = false,
+  onCollectRelic,
   onSaveChapterText,
   onClearChapterText,
   onToggleControlMode,
@@ -112,6 +119,10 @@ export function GenesisChapterEngine({
   const envProfile = useMemo(
     () => resolveStoryEnvironment(bookId, sceneConfig.bookName, chapter),
     [bookId, sceneConfig.bookName, chapter]
+  );
+  const chapterCollectible = useMemo(
+    () => getChapterCollectible(sceneConfig.bookName, chapter, sceneConfig.globalIndex),
+    [sceneConfig.bookName, chapter, sceneConfig.globalIndex]
   );
   const isGenesis2to11 = bookId === 'genesis' && chapter >= 2 && chapter <= 11;
 
@@ -140,6 +151,18 @@ export function GenesisChapterEngine({
   const livingWorldRef = useRef<LivingWorldHandle | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
+  const relicCollectedRef = useRef<boolean>(relicCollected);
+  const onCollectRelicRef = useRef(onCollectRelic);
+  const [localRelicFound, setLocalRelicFound] = useState<boolean>(relicCollected);
+
+  useEffect(() => {
+    relicCollectedRef.current = relicCollected;
+    setLocalRelicFound(relicCollected);
+  }, [relicCollected, bookId, chapter]);
+
+  useEffect(() => {
+    onCollectRelicRef.current = onCollectRelic;
+  }, [onCollectRelic]);
 
   const interactTriggerRef = useRef<boolean>(false);
   const jumpTriggerRef = useRef<boolean>(false);
@@ -1163,6 +1186,47 @@ export function GenesisChapterEngine({
       });
     });
 
+    // Hidden 3D Collectible Relic tucked in a scenic spot away from beacons & landmarks
+    let relicX = Math.cos(chapterCollectible.angleSeed) * chapterCollectible.radiusSeed;
+    let relicZ = Math.sin(chapterCollectible.angleSeed) * chapterCollectible.radiusSeed;
+    for (let attempt = 0; attempt < 16; attempt++) {
+      const ang = chapterCollectible.angleSeed + attempt * 0.41;
+      const rad = 11.5 + (attempt % 4) * 1.65;
+      const cx = Math.cos(ang) * rad;
+      const cz = Math.sin(ang) * rad;
+      const cy = groundHeightAt(cx, cz);
+      const nearBeacon = sceneConfig.missions.some(
+        (m) => Math.hypot(m.position.x - cx, m.position.z - cz) < 3.5
+      );
+      const nearPavilion = Math.hypot(cx - pavX, cz - pavZ) < 4.8;
+      if (cy >= phys.waterLevel + 0.35 && !nearBeacon && !nearPavilion) {
+        relicX = cx;
+        relicZ = cz;
+        break;
+      }
+    }
+    const relicObj = buildHiddenRelicMesh(
+      chapterCollectible.relicType,
+      chapterCollectible.colorHex,
+      relicCollectedRef.current,
+      isHighDetail,
+      settings.enableShadows
+    );
+    relicObj.group.position.set(relicX, groundHeightAt(relicX, relicZ), relicZ);
+    scene.add(relicObj.group);
+    let relicCollectedLocal = relicCollectedRef.current;
+
+    const triggerCollectRelic = () => {
+      if (relicCollectedLocal) return;
+      relicCollectedLocal = true;
+      relicCollectedRef.current = true;
+      setLocalRelicFound(true);
+      relicObj.setCollectedVisual(true);
+      soundEngine.playDayUnlocked(6);
+      celebratePulseRef.current = Math.max(celebratePulseRef.current, 0.8);
+      onCollectRelicRef.current?.(chapterCollectible.relicType, chapterCollectible.name);
+    };
+
     // Player movement, velocity damping, jump & camera orbit state
     const keys = new Set<string>();
     const playerPos = {
@@ -1267,6 +1331,18 @@ export function GenesisChapterEngine({
             return;
           }
           obj = obj.parent;
+        }
+      }
+
+      // Check direct click/tap on the hidden collectible relic
+      if (!relicCollectedLocal) {
+        const rHits = _raycaster.intersectObject(relicObj.group, true);
+        if (rHits.length > 0) {
+          const distToRelic = Math.hypot(playerPos.x - relicX, playerPos.z - relicZ);
+          if (distToRelic < 8.5) {
+            triggerCollectRelic();
+            return;
+          }
         }
       }
 
@@ -1839,6 +1915,18 @@ export function GenesisChapterEngine({
         }
       });
 
+      // Animate hidden 3D collectible relic & trigger collection on approach
+      relicObj.relicPivot.rotation.y += dt * (relicCollectedLocal ? 0.45 : 1.65);
+      relicObj.relicPivot.position.y = 0.88 + Math.sin(elapsed * 2.6) * 0.12;
+      if (!relicCollectedLocal) {
+        relicObj.haloRing.scale.setScalar(1 + Math.sin(elapsed * 3.2) * 0.1);
+        relicObj.sparkles.rotation.y += dt * 0.8;
+        const distRelic = Math.hypot(playerPos.x - relicX, playerPos.z - relicZ);
+        if (distRelic < 2.25) {
+          triggerCollectRelic();
+        }
+      }
+
       if (foundNearby !== currentNearby) {
         currentNearby = foundNearby;
         setNearbyDay(foundNearby);
@@ -2020,7 +2108,10 @@ export function GenesisChapterEngine({
               {sceneConfig.title}
             </p>
             <p className="text-[11px] text-[#d4a853] tabular-nums">
-              {completedCount} / {totalObjectives} {sceneConfig.stationNoun}s · {envProfile.biomeLabel}
+              {completedCount} / {totalObjectives} {sceneConfig.stationNoun}s · {envProfile.biomeLabel} ·{' '}
+              <span className={localRelicFound ? 'text-[#8cb373]' : 'text-[#e8c36c]'}>
+                {localRelicFound ? 'Relic Found' : 'Relic Hidden'}
+              </span>
             </p>
           </div>
         </div>
@@ -2065,6 +2156,7 @@ export function GenesisChapterEngine({
               </>
             )}
           </button>
+          <SoundscapeHudButton />
           <button
             type="button"
             onClick={onToggleSound}

@@ -1,0 +1,316 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidTimestampStr(val) {
+      return val is string && val.size() >= 10 && val.size() <= 40;
+    }
+
+    function isValidRelicType(val) {
+      return val in [
+        'golden_scroll',
+        'olive_branch',
+        'oil_lamp',
+        'clay_vessel',
+        'bronze_compass',
+        'shepherd_harp',
+        'pearl_signet',
+        'silver_key'
+      ];
+    }
+
+    function parentUserExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.ownerId == userId;
+    }
+
+    // --- Validation Blueprints (NO existing()/diff() inside helpers) ---
+    function isValidUserAccount(data, userId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 60
+        && data.controlMode in ['pc', 'android']
+        && data.graphicsQuality in ['mobile-lite', 'pc-high']
+        && data.soundEnabled is bool
+        && data.highestUnlockedGlobalIndex is int
+        && data.highestUnlockedGlobalIndex >= 1
+        && data.highestUnlockedGlobalIndex <= 1189
+        && data.lastVisitedBookId is string
+        && data.lastVisitedBookId.size() >= 1
+        && data.lastVisitedBookId.size() <= 40
+        && data.lastVisitedBookId.matches('^[a-z0-9\\-]+$')
+        && data.lastVisitedChapter is int
+        && data.lastVisitedChapter >= 1
+        && data.lastVisitedChapter <= 150
+        && data.unlockedBadgeIds is list
+        && data.unlockedBadgeIds.size() <= 50
+        && (data.unlockedBadgeIds.size() == 0 || (data.unlockedBadgeIds[0] is string && data.unlockedBadgeIds[0].size() <= 60))
+        && data.syncVersion is int
+        && data.syncVersion >= 1
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCompletedChapter(data, userId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.globalIndex is int
+        && data.globalIndex >= 1
+        && data.globalIndex <= 1189
+        && data.quizScore is int
+        && data.quizScore >= 0
+        && data.quizScore <= 20
+        && data.quizTotal is int
+        && data.quizTotal >= 1
+        && data.quizTotal <= 20
+        && data.quizScore <= data.quizTotal
+        && data.attempts is int
+        && data.attempts >= 1
+        && data.attempts <= 10000
+        && isValidTimestampStr(data.completedAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCollectedRelic(data, userId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.globalIndex is int
+        && data.globalIndex >= 1
+        && data.globalIndex <= 1189
+        && isValidRelicType(data.relicType)
+        && isValidTimestampStr(data.foundAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapterTextNote(data, userId) {
+      return data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.globalIndex is int
+        && data.globalIndex >= 1
+        && data.globalIndex <= 1189
+        && data.label is string
+        && data.label.size() >= 1
+        && data.label.size() <= 60
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 15000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (strictly owner-only, no listing) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && hasVerifiedOwner(userId)
+        && incoming().keys().hasAll([
+          'ownerId', 'displayName', 'controlMode', 'graphicsQuality',
+          'soundEnabled', 'highestUnlockedGlobalIndex', 'lastVisitedBookId',
+          'lastVisitedChapter', 'unlockedBadgeIds', 'syncVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && incoming().keys().hasOnly([
+          'ownerId', 'displayName', 'controlMode', 'graphicsQuality',
+          'soundEnabled', 'highestUnlockedGlobalIndex', 'lastVisitedBookId',
+          'lastVisitedChapter', 'unlockedBadgeIds', 'syncVersion',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidUserAccount(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && hasVerifiedOwner(userId)
+        && isValidUserAccount(incoming(), userId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Update settings, progress summary, unlocked badges, or sync revision
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'controlMode', 'graphicsQuality', 'soundEnabled',
+            'highestUnlockedGlobalIndex', 'lastVisitedBookId', 'lastVisitedChapter',
+            'unlockedBadgeIds', 'syncVersion', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isValidId(userId) && hasVerifiedOwner(userId);
+
+      // --- Subcollection: /users/{userId}/completedChapters/{chapterDocId} ---
+      match /completedChapters/{chapterDocId} {
+        allow get: if isValidId(userId) && isValidId(chapterDocId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(chapterDocId)
+          && chapterDocId.matches('^ch_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'globalIndex', 'quizScore', 'quizTotal',
+            'attempts', 'completedAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'globalIndex', 'quizScore', 'quizTotal',
+            'attempts', 'completedAt', 'createdAt', 'updatedAt'
+          ])
+          && isValidCompletedChapter(incoming(), userId)
+          && chapterDocId == 'ch_' + string(incoming().globalIndex)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(chapterDocId)
+          && chapterDocId.matches('^ch_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && isValidCompletedChapter(incoming(), userId)
+          && chapterDocId == 'ch_' + string(incoming().globalIndex)
+          && incoming().ownerId == existing().ownerId
+          && incoming().globalIndex == existing().globalIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Record improved score or repeat attempt
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'quizScore', 'quizTotal', 'attempts', 'completedAt', 'updatedAt'
+            ])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(chapterDocId) && hasVerifiedOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/collectedRelics/{relicDocId} ---
+      match /collectedRelics/{relicDocId} {
+        allow get: if isValidId(userId) && isValidId(relicDocId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(relicDocId)
+          && relicDocId.matches('^rel_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'globalIndex', 'relicType', 'foundAt', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'globalIndex', 'relicType', 'foundAt', 'createdAt', 'updatedAt'
+          ])
+          && isValidCollectedRelic(incoming(), userId)
+          && relicDocId == 'rel_' + string(incoming().globalIndex)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(relicDocId)
+          && relicDocId.matches('^rel_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && isValidCollectedRelic(incoming(), userId)
+          && relicDocId == 'rel_' + string(incoming().globalIndex)
+          && incoming().ownerId == existing().ownerId
+          && incoming().globalIndex == existing().globalIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Update relic discovery metadata
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'relicType', 'foundAt', 'updatedAt'
+            ])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(relicDocId) && hasVerifiedOwner(userId);
+      }
+
+      // --- Subcollection: /users/{userId}/chapterTexts/{textDocId} ---
+      match /chapterTexts/{textDocId} {
+        allow get: if isValidId(userId) && isValidId(textDocId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == request.auth.uid;
+
+        allow create: if isValidId(userId)
+          && isValidId(textDocId)
+          && textDocId.matches('^txt_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && incoming().keys().hasAll([
+            'ownerId', 'globalIndex', 'label', 'text', 'createdAt', 'updatedAt'
+          ])
+          && incoming().keys().hasOnly([
+            'ownerId', 'globalIndex', 'label', 'text', 'createdAt', 'updatedAt'
+          ])
+          && isValidChapterTextNote(incoming(), userId)
+          && textDocId == 'txt_' + string(incoming().globalIndex)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && parentUserExists(userId);
+
+        allow update: if isValidId(userId)
+          && isValidId(textDocId)
+          && textDocId.matches('^txt_[0-9]+$')
+          && hasVerifiedOwner(userId)
+          && isValidChapterTextNote(incoming(), userId)
+          && textDocId == 'txt_' + string(incoming().globalIndex)
+          && incoming().ownerId == existing().ownerId
+          && incoming().globalIndex == existing().globalIndex
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            // Action: Update saved chapter text note
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'label', 'text', 'updatedAt'
+            ])
+          )
+          && parentUserExists(userId);
+
+        allow delete: if isValidId(userId) && isValidId(textDocId) && hasVerifiedOwner(userId);
+      }
+    }
+  }
+}

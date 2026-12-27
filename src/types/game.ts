@@ -99,6 +99,34 @@ export type AppScreen =
   | 'complete'
   | 'profile';
 
+export type BadgeCategory = 'milestone' | 'collectible' | 'quiz';
+export type BadgeTier = 'bronze' | 'silver' | 'gold' | 'legendary';
+
+export type RelicType =
+  | 'golden_scroll'
+  | 'olive_branch'
+  | 'oil_lamp'
+  | 'clay_vessel'
+  | 'bronze_compass'
+  | 'shepherd_harp'
+  | 'pearl_signet'
+  | 'silver_key';
+
+export interface CollectedRelicRecord {
+  relicType: RelicType;
+  foundAt: string;
+}
+
+export interface BadgeDefinition {
+  id: string;
+  title: string;
+  description: string;
+  category: BadgeCategory;
+  tier: BadgeTier;
+  icon: string;
+  target: number;
+}
+
 export interface ChapterCompletionRecord {
   completedAt: string;
   quizScore: number;
@@ -116,6 +144,8 @@ export interface PlayerProfile {
   soundEnabled: boolean;
   highestUnlockedGlobalIndex: number; // 1 initially (Genesis 1)
   completedChapters: Record<number, ChapterCompletionRecord>;
+  collectedRelics: Record<number, CollectedRelicRecord>;
+  unlockedBadges: Record<string, string>;
   lastVisitedBookId: string;
   lastVisitedChapter: number;
 }

@@ -1,4 +1,12 @@
-import { AppSaveData, ControlMode, GraphicsQuality, PlayerProfile } from '../types/game';
+import {
+  AppSaveData,
+  BadgeDefinition,
+  ControlMode,
+  GraphicsQuality,
+  PlayerProfile,
+  RelicType,
+} from '../types/game';
+import { evaluateAndUnlockBadges } from '../data/achievements';
 
 const STORAGE_KEY = 'bible_adventures_66_save_v1';
 
@@ -35,6 +43,8 @@ export function createProfile(
     soundEnabled: true,
     highestUnlockedGlobalIndex: 1,
     completedChapters: {},
+    collectedRelics: {},
+    unlockedBadges: {},
     lastVisitedBookId: 'genesis',
     lastVisitedChapter: 1,
   };
@@ -51,10 +61,15 @@ export function loadSaveData(): AppSaveData {
         parsed.profiles.length > 0 &&
         parsed.activeProfileId
       ) {
-        const normalizedProfiles = parsed.profiles.map((p) => ({
-          ...p,
-          graphicsQuality: p.graphicsQuality ?? detectDefaultGraphicsQuality(),
-        }));
+        const normalizedProfiles = parsed.profiles.map((p) => {
+          const base: PlayerProfile = {
+            ...p,
+            graphicsQuality: p.graphicsQuality ?? detectDefaultGraphicsQuality(),
+            collectedRelics: p.collectedRelics ?? {},
+            unlockedBadges: p.unlockedBadges ?? {},
+          };
+          return evaluateAndUnlockBadges(base).profile;
+        });
         const activeExists = normalizedProfiles.some(
           (p) => p.id === parsed.activeProfileId
         );
@@ -128,12 +143,37 @@ export function markChapterComplete(
     totalChapters,
     Math.max(profile.highestUnlockedGlobalIndex, globalIndex + 1)
   );
-  return {
+  const updated: PlayerProfile = {
     ...profile,
     lastActiveAt: new Date().toISOString(),
     completedChapters: nextCompleted,
     highestUnlockedGlobalIndex: nextUnlocked,
   };
+  return evaluateAndUnlockBadges(updated).profile;
+}
+
+export function recordRelicCollected(
+  profile: PlayerProfile,
+  globalIndex: number,
+  relicType: RelicType
+): { profile: PlayerProfile; isNew: boolean; newlyUnlocked: BadgeDefinition[] } {
+  const existingRelics = profile.collectedRelics ?? {};
+  if (existingRelics[globalIndex]) {
+    return { profile, isNew: false, newlyUnlocked: [] };
+  }
+  const updated: PlayerProfile = {
+    ...profile,
+    lastActiveAt: new Date().toISOString(),
+    collectedRelics: {
+      ...existingRelics,
+      [globalIndex]: {
+        relicType,
+        foundAt: new Date().toISOString(),
+      },
+    },
+  };
+  const { profile: withBadges, newlyUnlocked } = evaluateAndUnlockBadges(updated);
+  return { profile: withBadges, isNew: true, newlyUnlocked };
 }
 
 const CUSTOM_TEXTS_KEY = 'bible_adventures_66_chapter_texts_v1';
@@ -182,3 +222,11 @@ export function saveCustomChapterText(
   return next;
 }
 
+export function replaceCustomChapterTexts(next: CustomChapterTextMap): CustomChapterTextMap {
+  try {
+    localStorage.setItem(CUSTOM_TEXTS_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return next;
+}

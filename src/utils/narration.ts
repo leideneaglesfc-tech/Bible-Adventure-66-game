@@ -1,24 +1,44 @@
-// Client-side storytelling narration engine backed by /api/tts (Gemini natural male voices)
-// with synced subtitles, replay, auto-narration, and safe Web Speech API fallback.
+// Client-side storytelling narration engine combining:
+// 1. Unlimited local neural male voices via Kokoro-82M WebAssembly (running in a background Web Worker, zero daily limits)
+// 2. Optional Gemini Cloud Studio male voices via /api/tts (with automatic failover to local unlimited neural)
+// 3. Safe device Web Speech API fallback only if WebAssembly/network cannot load.
 import { SceneManager } from '../engine/SceneManager';
 
-export type NarratorVoice = 'Charon' | 'Fenrir' | 'Puck';
+export type LocalMaleVoiceId = 'bm_george' | 'am_michael' | 'am_fenrir' | 'am_adam';
+export type CloudMaleVoiceId = 'Charon' | 'Fenrir' | 'Puck';
+export type NarratorVoice = LocalMaleVoiceId | CloudMaleVoiceId;
 
 export interface VoiceOption {
   id: NarratorVoice;
   label: string;
   description: string;
+  engine: 'local' | 'cloud';
 }
 
-export const MALE_NARRATOR_VOICES: VoiceOption[] = [
-  { id: 'Charon', label: 'Charon', description: 'Deep & warm storyteller' },
-  { id: 'Fenrir', label: 'Fenrir', description: 'Rich & resonant voice' },
-  { id: 'Puck', label: 'Puck', description: 'Clear & gentle narrator' },
+export const LOCAL_MALE_VOICES: VoiceOption[] = [
+  { id: 'bm_george', label: 'George', description: 'Warm British storyteller (Unlimited)', engine: 'local' },
+  { id: 'am_michael', label: 'Michael', description: 'Deep American narrator (Unlimited)', engine: 'local' },
+  { id: 'am_fenrir', label: 'Fenrir Local', description: 'Rich resonant voice (Unlimited)', engine: 'local' },
+  { id: 'am_adam', label: 'Adam', description: 'Clear & gentle voice (Unlimited)', engine: 'local' },
 ];
+
+export const CLOUD_MALE_VOICES: VoiceOption[] = [
+  { id: 'Charon', label: 'Charon', description: 'Cloud deep & warm storyteller', engine: 'cloud' },
+  { id: 'Fenrir', label: 'Fenrir', description: 'Cloud rich & resonant voice', engine: 'cloud' },
+  { id: 'Puck', label: 'Puck', description: 'Cloud clear & gentle narrator', engine: 'cloud' },
+];
+
+export const MALE_NARRATOR_VOICES: VoiceOption[] = [...LOCAL_MALE_VOICES, ...CLOUD_MALE_VOICES];
+
+const LOCAL_VOICE_SET = new Set<string>(LOCAL_MALE_VOICES.map((v) => v.id));
+
+export function isLocalVoice(voice: NarratorVoice): voice is LocalMaleVoiceId {
+  return LOCAL_VOICE_SET.has(voice);
+}
 
 export type NarrationStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
 
-export type NarrationEngineMode = 'tts' | 'speech';
+export type NarrationEngineMode = 'local' | 'tts' | 'speech';
 
 export interface NarrationState {
   status: NarrationStatus;
@@ -30,13 +50,39 @@ export interface NarrationState {
   progress: number; // 0–1
   activeSubtitle: string;
   engine: NarrationEngineMode;
+  fallbackCode: string | null;
+  modelProgress: number | null; // 0–100 during one-time local download, null when idle/ready
+  modelStatus: string;
+  localModelReady: boolean;
+  modelError: string | null;
 }
 
 type Listener = (state: NarrationState) => void;
 
-const VOICE_STORAGE_KEY = 'bible_adventures_66_voice_v1';
+const VOICE_STORAGE_KEY = 'bible_adventures_66_voice_v2';
 const AUTO_NARRATE_KEY = 'bible_adventures_66_autonarrate_v1';
 const TTS_COOLDOWN_KEY = 'bible_adventures_66_tts_cooldown_v1';
+const LOCAL_MODEL_CACHED_KEY = 'bible_adventures_66_kokoro_cached_v1';
+
+function loadLocalModelCached(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_MODEL_CACHED_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function saveLocalModelCached(cached: boolean): void {
+  try {
+    if (cached) {
+      localStorage.setItem(LOCAL_MODEL_CACHED_KEY, 'true');
+    } else {
+      localStorage.removeItem(LOCAL_MODEL_CACHED_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 function loadTtsCooldown(): number {
   try {
@@ -58,11 +104,14 @@ function saveTtsCooldown(untilMs: number): void {
 function loadSavedVoice(): NarratorVoice {
   try {
     const val = localStorage.getItem(VOICE_STORAGE_KEY);
-    if (val === 'Charon' || val === 'Fenrir' || val === 'Puck') return val;
+    if (val && MALE_NARRATOR_VOICES.some((v) => v.id === val)) {
+      return val as NarratorVoice;
+    }
   } catch {
     // ignore storage errors
   }
-  return 'Charon';
+  // Default to unlimited local neural male storyteller (zero API limits!)
+  return 'bm_george';
 }
 
 function loadAutoNarrate(): boolean {
@@ -83,16 +132,75 @@ function base64ToBlobUrl(base64: string, mimeType: string): string {
   return URL.createObjectURL(blob);
 }
 
-function splitIntoSubtitleChunks(rawText: string): string[] {
-  const cleaned = rawText
+function writeAscii(view: DataView, offset: number, str: string): void {
+  for (let i = 0; i < str.length; i++) {
+    view.setUint8(offset + i, str.charCodeAt(i));
+  }
+}
+
+function float32ToWavBlobUrl(samples: Float32Array, sampleRate = 24000): string {
+  const len = samples.length;
+  const buffer = new ArrayBuffer(44 + len * 2);
+  const view = new DataView(buffer);
+
+  writeAscii(view, 0, 'RIFF');
+  view.setUint32(4, 36 + len * 2, true);
+  writeAscii(view, 8, 'WAVE');
+  writeAscii(view, 12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeAscii(view, 36, 'data');
+  view.setUint32(40, len * 2, true);
+
+  let offset = 44;
+  for (let i = 0; i < len; i++, offset += 2) {
+    const s = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+  }
+
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
+
+function cleanSpeakableText(rawText: string): string {
+  return rawText
     .replace(/\r?\n/g, ' ')
-    .replace(/(^|\s)\d{1,3}(?=[A-Za-z“"‘'])/g, '$1')
+    .replace(/(^|\s)(\d{1,3})([A-Za-z“"‘'])/g, '$1$3')
+    .replace(/(^|\n)\s*\d{1,3}[.):\s]+/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function splitIntoSubtitleChunks(rawText: string): string[] {
+  const cleaned = cleanSpeakableText(rawText);
   if (!cleaned) return [];
   const sentences = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g);
   if (!sentences) return [cleaned];
   return sentences.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Groups sentences into ~190–230 char synthesis chunks for fast first-word playback with zero clipping. */
+function splitIntoSynthesisChunks(rawText: string, maxLen = 210): string[] {
+  const sentences = splitIntoSubtitleChunks(rawText);
+  if (sentences.length === 0) return [];
+  const chunks: string[] = [];
+  let buf = '';
+  for (const s of sentences) {
+    if (!buf) {
+      buf = s;
+    } else if (buf.length + 1 + s.length <= maxLen) {
+      buf += ` ${s}`;
+    } else {
+      chunks.push(buf);
+      buf = s;
+    }
+  }
+  if (buf) chunks.push(buf);
+  return chunks;
 }
 
 function pickSubtitleAtProgress(chunks: string[], progress: number): string {
@@ -112,15 +220,36 @@ function cancelWebSpeech(): void {
   }
 }
 
+function mapCloudVoiceToLocal(voice: NarratorVoice): LocalMaleVoiceId {
+  if (isLocalVoice(voice)) return voice;
+  if (voice === 'Fenrir') return 'am_fenrir';
+  if (voice === 'Puck') return 'am_adam';
+  return 'bm_george';
+}
+
+interface PendingSynth {
+  resolve: (blobUrl: string) => void;
+  reject: (err: Error) => void;
+}
+
 class NarrationManager {
   private audio: HTMLAudioElement | null = null;
   private cache = new Map<string, string>();
+  private tempUrls = new Set<string>();
   private listeners = new Set<Listener>();
   private requestToken = 0;
   private activeChunks: string[] = [];
   private activeText = '';
   private speechFallbackUsed = false;
   private ttsCooldownUntil = loadTtsCooldown();
+
+  private worker: Worker | null = null;
+  private workerRequestSeq = 1;
+  private pendingSynth = new Map<number, PendingSynth>();
+  private preloadWaiters: { resolve: (ok: boolean) => void }[] = [];
+  private localModelReady = loadLocalModelCached();
+  private preloadInFlight = false;
+
   private state: NarrationState = {
     status: 'idle',
     activeId: null,
@@ -130,7 +259,12 @@ class NarrationManager {
     autoNarrate: loadAutoNarrate(),
     progress: 0,
     activeSubtitle: '',
-    engine: 'tts',
+    engine: isLocalVoice(loadSavedVoice()) ? 'local' : 'tts',
+    fallbackCode: null,
+    modelProgress: null,
+    modelStatus: '',
+    localModelReady: loadLocalModelCached(),
+    modelError: null,
   };
 
   public getState(): NarrationState {
@@ -157,7 +291,12 @@ class NarrationManager {
       // ignore storage errors
     }
     this.stop();
-    this.emit({ voice, error: null });
+    this.emit({
+      voice,
+      engine: isLocalVoice(voice) ? 'local' : 'tts',
+      error: null,
+      fallbackCode: null,
+    });
   }
 
   public setAutoNarrate(enabled: boolean): void {
@@ -169,8 +308,161 @@ class NarrationManager {
     this.emit({ autoNarrate: enabled });
   }
 
+  private ensureWorker(): Worker {
+    if (this.worker) return this.worker;
+    const worker = new Worker(new URL('../workers/kokoroWorker.ts', import.meta.url), {
+      type: 'module',
+    });
+
+    worker.onmessage = (event: MessageEvent) => {
+      const data = event.data as {
+        type: 'progress' | 'ready' | 'audio' | 'error';
+        requestId?: number;
+        progress?: number;
+        statusText?: string;
+        samples?: Float32Array;
+        samplingRate?: number;
+        error?: string;
+      };
+
+      if (data.type === 'progress') {
+        this.emit({
+          modelProgress: data.progress ?? 0,
+          modelStatus: data.statusText ?? 'Loading local voice…',
+        });
+        return;
+      }
+
+      if (data.type === 'ready') {
+        this.localModelReady = true;
+        this.preloadInFlight = false;
+        saveLocalModelCached(true);
+        this.emit({
+          modelProgress: null,
+          modelStatus: '',
+          localModelReady: true,
+          modelError: null,
+        });
+        const waiters = this.preloadWaiters.splice(0);
+        waiters.forEach((w) => w.resolve(true));
+        return;
+      }
+
+      if (data.type === 'audio' && typeof data.requestId === 'number' && data.samples) {
+        const pending = this.pendingSynth.get(data.requestId);
+        if (pending) {
+          this.pendingSynth.delete(data.requestId);
+          const url = float32ToWavBlobUrl(data.samples, data.samplingRate || 24000);
+          pending.resolve(url);
+        }
+        return;
+      }
+
+      if (data.type === 'error') {
+        if (typeof data.requestId === 'number' && data.requestId > 0) {
+          const pending = this.pendingSynth.get(data.requestId);
+          if (pending) {
+            this.pendingSynth.delete(data.requestId);
+            pending.reject(new Error(data.error || 'Local voice synthesis failed.'));
+          }
+        } else {
+          // Global model load error
+          this.preloadInFlight = false;
+          const errMsg = data.error || 'Local voice engine failed to load.';
+          this.emit({
+            modelProgress: null,
+            modelStatus: '',
+            modelError: errMsg,
+          });
+          this.pendingSynth.forEach((p) => p.reject(new Error(errMsg)));
+          this.pendingSynth.clear();
+          const waiters = this.preloadWaiters.splice(0);
+          waiters.forEach((w) => w.resolve(false));
+        }
+      }
+    };
+
+    worker.onerror = () => {
+      this.preloadInFlight = false;
+      const errMsg = 'Background voice worker encountered an error.';
+      this.emit({ modelProgress: null, modelStatus: '', modelError: errMsg });
+      this.pendingSynth.forEach((p) => p.reject(new Error(errMsg)));
+      this.pendingSynth.clear();
+      const waiters = this.preloadWaiters.splice(0);
+      waiters.forEach((w) => w.resolve(false));
+    };
+
+    this.worker = worker;
+    return worker;
+  }
+
+  /**
+   * Explicitly downloads and caches the Kokoro-82M neural male voices inside the browser
+   * (George, Michael, Fenrir Local, Adam) for unlimited offline storytelling.
+   */
+  public preloadLocalVoices(force = false): Promise<boolean> {
+    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') {
+      this.emit({
+        modelError: 'This browser does not support WebAssembly offline voices.',
+      });
+      return Promise.resolve(false);
+    }
+    if (this.localModelReady && !force) {
+      return Promise.resolve(true);
+    }
+    if (force) {
+      this.localModelReady = false;
+      saveLocalModelCached(false);
+      this.emit({ localModelReady: false });
+    }
+    const worker = this.ensureWorker();
+    return new Promise<boolean>((resolve) => {
+      this.preloadWaiters.push({ resolve });
+      if (this.preloadInFlight) return;
+      this.preloadInFlight = true;
+      this.emit({
+        modelProgress: 2,
+        modelStatus: 'Starting Kokoro-82M voice download…',
+        modelError: null,
+      });
+      worker.postMessage({ type: 'preload' });
+    });
+  }
+
+  private synthesizeLocalChunk(text: string, voice: LocalMaleVoiceId): Promise<string> {
+    const worker = this.ensureWorker();
+    const requestId = ++this.workerRequestSeq;
+    return new Promise<string>((resolve, reject) => {
+      this.pendingSynth.set(requestId, { resolve, reject });
+      worker.postMessage({
+        type: 'synthesize',
+        requestId,
+        text,
+        voice,
+        speed: voice === 'bm_george' ? 0.92 : voice === 'am_adam' ? 0.95 : 0.93,
+      });
+    });
+  }
+
+  private clearTempUrls(): void {
+    this.tempUrls.forEach((u) => {
+      try {
+        URL.revokeObjectURL(u);
+      } catch {
+        // ignore revoke error
+      }
+    });
+    this.tempUrls.clear();
+  }
+
   public stop(): void {
     this.requestToken++;
+    if (this.worker) {
+      this.worker.postMessage({ type: 'cancel', requestId: this.workerRequestSeq });
+    }
+    this.pendingSynth.forEach((p) => p.reject(new Error('Cancelled')));
+    this.pendingSynth.clear();
+
     if (this.audio) {
       this.audio.ontimeupdate = null;
       this.audio.onended = null;
@@ -182,6 +474,7 @@ class NarrationManager {
         // ignore if media not loaded yet
       }
     }
+    this.clearTempUrls();
     cancelWebSpeech();
     this.speechFallbackUsed = false;
     this.activeChunks = [];
@@ -196,7 +489,11 @@ class NarrationManager {
   }
 
   public togglePause(): void {
-    if (this.state.engine === 'speech' && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+    if (
+      this.state.engine === 'speech' &&
+      typeof window !== 'undefined' &&
+      'speechSynthesis' in window
+    ) {
       if (this.state.status === 'playing') {
         window.speechSynthesis.pause();
         this.emit({ status: 'paused' });
@@ -224,28 +521,165 @@ class NarrationManager {
     await this.play(id, text);
   }
 
+  private playAudioUrl(url: string, token: number, onTime?: (pct: number) => void): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      if (token !== this.requestToken) {
+        reject(new Error('Cancelled'));
+        return;
+      }
+      if (!this.audio) {
+        this.audio = new Audio();
+      }
+      this.audio.ontimeupdate = () => {
+        if (token !== this.requestToken || !this.audio) return;
+        const dur = this.audio.duration;
+        if (Number.isFinite(dur) && dur > 0) {
+          onTime?.(Math.min(1, Math.max(0, this.audio.currentTime / dur)));
+        }
+      };
+      this.audio.onended = () => {
+        if (token === this.requestToken) resolve();
+      };
+      this.audio.onerror = () => {
+        reject(new Error('Could not play narration audio on this device.'));
+      };
+      this.audio.src = url;
+      this.audio.play().catch(reject);
+    });
+  }
+
+  /**
+   * Streams sentence chunks locally using Kokoro-82M WASM (unlimited, free, cached in browser).
+   * Pre-synthesizes the next chunk while the current chunk plays for seamless storytelling!
+   */
+  private async playWithLocalNeural(
+    id: string,
+    text: string,
+    localVoice: LocalMaleVoiceId,
+    token: number,
+    fallbackCode: string | null = null
+  ): Promise<boolean> {
+    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') {
+      return false;
+    }
+    const synthChunks = splitIntoSynthesisChunks(text);
+    if (synthChunks.length === 0) return false;
+
+    this.emit({
+      status: 'loading',
+      activeId: id,
+      engine: 'local',
+      fallbackCode,
+      error: null,
+      progress: 0,
+      activeSubtitle: synthChunks[0],
+      modelProgress: this.localModelReady ? null : 2,
+      modelStatus: this.localModelReady ? '' : 'Preparing unlimited male voice…',
+    });
+
+    try {
+      let nextPromise: Promise<string> | null = this.synthesizeLocalChunk(
+        synthChunks[0],
+        localVoice
+      );
+
+      for (let i = 0; i < synthChunks.length; i++) {
+        if (token !== this.requestToken) return true;
+
+        const currentUrl = await nextPromise!;
+        if (token !== this.requestToken) {
+          try {
+            URL.revokeObjectURL(currentUrl);
+          } catch {
+            // ignore
+          }
+          return true;
+        }
+        this.tempUrls.add(currentUrl);
+
+        // Kick off background synthesis for the next sentence chunk while this one plays
+        if (i + 1 < synthChunks.length) {
+          nextPromise = this.synthesizeLocalChunk(synthChunks[i + 1], localVoice);
+          nextPromise.catch(() => {
+            // Handled when awaited in next iteration
+          });
+        } else {
+          nextPromise = null;
+        }
+
+        const chunkText = synthChunks[i];
+        const basePct = i / synthChunks.length;
+        const spanPct = 1 / synthChunks.length;
+        this.emit({
+          status: 'playing',
+          activeId: id,
+          engine: 'local',
+          error: null,
+          modelProgress: null,
+          modelStatus: '',
+          progress: basePct,
+          activeSubtitle: chunkText,
+        });
+
+        await this.playAudioUrl(currentUrl, token, (innerPct) => {
+          this.emit({ progress: Math.min(1, basePct + innerPct * spanPct) });
+        });
+
+        // Reclaim finished chunk memory promptly on mobile browsers
+        this.tempUrls.delete(currentUrl);
+        try {
+          URL.revokeObjectURL(currentUrl);
+        } catch {
+          // ignore
+        }
+      }
+
+      if (token === this.requestToken) {
+        this.emit({
+          status: 'idle',
+          activeId: null,
+          completedId: id,
+          error: null,
+          progress: 1,
+          activeSubtitle: '',
+        });
+      }
+      return true;
+    } catch (err) {
+      if (token !== this.requestToken) return true;
+      console.warn('Local neural TTS unavailable, trying browser speech:', err);
+      this.emit({ modelProgress: null, modelStatus: '' });
+      return false;
+    }
+  }
+
   private playWithWebSpeechFallback(id: string, text: string, token: number): boolean {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
       return false;
     }
     try {
       cancelWebSpeech();
-      const utterance = new SpeechSynthesisUtterance(
-        text.replace(/(^|\s)\d{1,3}(?=[A-Za-z“"‘'])/g, '$1')
-      );
+      const utterance = new SpeechSynthesisUtterance(cleanSpeakableText(text));
       utterance.lang = 'en-US';
-      const voicePreset =
-        this.state.voice === 'Charon'
-          ? { rate: 0.9, pitch: 0.88 }
-          : this.state.voice === 'Fenrir'
-          ? { rate: 0.93, pitch: 0.82 }
-          : { rate: 0.95, pitch: 0.98 };
-      utterance.rate = voicePreset.rate;
-      utterance.pitch = voicePreset.pitch;
+      utterance.rate = this.state.voice === 'am_adam' || this.state.voice === 'Puck' ? 0.94 : 0.9;
+      utterance.pitch =
+        this.state.voice === 'am_fenrir' || this.state.voice === 'Fenrir' ? 0.84 : 0.88;
 
       const voices = window.speechSynthesis.getVoices();
       const preferredMale =
-        voices.find((v) => /en/i.test(v.lang) && /(google uk english male|daniel|david|mark|alex|matthew|guy|james|male|george|oliver|arthur)/i.test(v.name)) ??
+        voices.find(
+          (v) =>
+            /en/i.test(v.lang) &&
+            /(natural|neural|online)/i.test(v.name) &&
+            /(guy|andrew|brian|christopher|ryan|eric|william|daniel|george|male)/i.test(v.name)
+        ) ??
+        voices.find(
+          (v) =>
+            /en/i.test(v.lang) &&
+            /(google uk english male|daniel|david|mark|alex|matthew|guy|james|male|george|oliver|arthur)/i.test(
+              v.name
+            )
+        ) ??
         voices.find((v) => /en-US/i.test(v.lang)) ??
         voices.find((v) => /en/i.test(v.lang));
       if (preferredMale) {
@@ -306,12 +740,10 @@ class NarrationManager {
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    // Clicking play on currently active paused clip resumes it
     if (this.state.activeId === id && this.state.status === 'paused') {
       this.togglePause();
       return;
     }
-    // Clicking play on currently playing clip pauses it
     if (this.state.activeId === id && this.state.status === 'playing') {
       this.togglePause();
       return;
@@ -320,17 +752,29 @@ class NarrationManager {
     this.stop();
     const token = ++this.requestToken;
     const voice = this.state.voice;
-    const cacheKey = `${voice}::${trimmed}`;
     this.activeText = trimmed;
     this.activeChunks = splitIntoSubtitleChunks(trimmed);
     this.speechFallbackUsed = false;
 
+    // 1. If a Local Unlimited neural male voice is selected, run directly in browser WASM (zero API limits!)
+    if (isLocalVoice(voice)) {
+      const ok = await this.playWithLocalNeural(id, trimmed, voice, token, null);
+      if (ok || token !== this.requestToken) return;
+      const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
+      if (fellBack) return;
+      this.emit({ status: 'error', error: 'Narration could not play on this device.' });
+      return;
+    }
+
+    // 2. Otherwise try Cloud Studio Gemini TTS (/api/tts), automatically failing over to Local Unlimited neural
+    const cacheKey = `${voice}::${trimmed}`;
     this.emit({
       status: 'loading',
       activeId: id,
       completedId: null,
       error: null,
       engine: 'tts',
+      fallbackCode: null,
       progress: 0,
       activeSubtitle: this.activeChunks[0] ?? '',
     });
@@ -338,14 +782,20 @@ class NarrationManager {
     try {
       let blobUrl = this.cache.get(cacheKey);
       if (!blobUrl) {
-        // Avoid calling /api/tts while rate-limit cooldown is active
         if (Date.now() < this.ttsCooldownUntil) {
+          const okLocal = await this.playWithLocalNeural(
+            id,
+            trimmed,
+            mapCloudVoiceToLocal(voice),
+            token,
+            'RATE_LIMITED'
+          );
+          if (okLocal || token !== this.requestToken) return;
           const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
           if (fellBack) return;
           throw new Error('Voice narration is paused briefly on the device.');
         }
 
-        // Keep client-side audio blob cache small for mobile RAM safety
         if (this.cache.size >= 8) {
           const oldestKey = this.cache.keys().next().value;
           if (oldestKey) {
@@ -372,15 +822,25 @@ class NarrationManager {
           mimeType?: string;
           error?: string;
           fallback?: string;
+          code?: string;
           retryAfterSeconds?: number;
         };
 
         if (token !== this.requestToken) return;
 
         if (response.status === 429 || data.fallback === 'browser') {
-          const secs = Math.max(60, Number(data.retryAfterSeconds || 900));
-          this.ttsCooldownUntil = Date.now() + secs * 1000;
+          const serverSecs = Number(data.retryAfterSeconds || 120);
+          const clientSecs = Math.min(120, Math.max(30, serverSecs));
+          this.ttsCooldownUntil = Date.now() + clientSecs * 1000;
           saveTtsCooldown(this.ttsCooldownUntil);
+          const okLocal = await this.playWithLocalNeural(
+            id,
+            trimmed,
+            mapCloudVoiceToLocal(voice),
+            token,
+            data.code || 'RATE_LIMITED'
+          );
+          if (okLocal || token !== this.requestToken) return;
           const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
           if (fellBack) return;
           throw new Error(data.error || 'Voice narration switched to device speech.');
@@ -396,59 +856,41 @@ class NarrationManager {
 
       if (token !== this.requestToken) return;
 
-      if (!this.audio) {
-        this.audio = new Audio();
-      }
-      this.audio.ontimeupdate = () => {
-        if (token !== this.requestToken || !this.audio) return;
-        const dur = this.audio.duration;
-        if (Number.isFinite(dur) && dur > 0) {
-          const pct = Math.min(1, Math.max(0, this.audio.currentTime / dur));
-          this.emit({
-            progress: pct,
-            activeSubtitle: pickSubtitleAtProgress(this.activeChunks, pct),
-          });
-        }
-      };
-      this.audio.onended = () => {
-        if (this.state.activeId === id) {
-          this.emit({
-            status: 'idle',
-            activeId: null,
-            completedId: id,
-            error: null,
-            progress: 1,
-            activeSubtitle: '',
-          });
-        }
-      };
-      this.audio.onerror = () => {
-        if (this.state.activeId === id && !this.speechFallbackUsed) {
-          const fellBack = this.playWithWebSpeechFallback(id, this.activeText, token);
-          if (!fellBack) {
-            this.emit({
-              status: 'error',
-              error: 'Could not play narration audio on this device.',
-              activeSubtitle: '',
-            });
-          }
-        }
-      };
+      this.emit({
+        status: 'playing',
+        activeId: id,
+        error: null,
+        engine: 'tts',
+        activeSubtitle: this.activeChunks[0] ?? '',
+      });
 
-      this.audio.src = blobUrl;
-      await this.audio.play();
+      await this.playAudioUrl(blobUrl, token, (pct) => {
+        this.emit({
+          progress: pct,
+          activeSubtitle: pickSubtitleAtProgress(this.activeChunks, pct),
+        });
+      });
+
       if (token === this.requestToken) {
         this.emit({
-          status: 'playing',
-          activeId: id,
+          status: 'idle',
+          activeId: null,
+          completedId: id,
           error: null,
-          engine: 'tts',
-          activeSubtitle: this.activeChunks[0] ?? '',
+          progress: 1,
+          activeSubtitle: '',
         });
       }
     } catch (err: unknown) {
       if (token !== this.requestToken) return;
-      // Seamless fallback to device speech synthesis if /api/tts is unavailable
+      const okLocal = await this.playWithLocalNeural(
+        id,
+        trimmed,
+        mapCloudVoiceToLocal(voice),
+        token,
+        'UNAVAILABLE'
+      );
+      if (okLocal || token !== this.requestToken) return;
       const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
       if (fellBack) return;
 
@@ -458,8 +900,20 @@ class NarrationManager {
     }
   }
 
+  public retryStudioVoice(id: string, text: string): Promise<void> {
+    this.ttsCooldownUntil = 0;
+    try {
+      sessionStorage.removeItem(TTS_COOLDOWN_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    this.emit({ fallbackCode: null });
+    return this.replay(id, text);
+  }
+
   /**
-   * Stops playback, cancels Web Speech synthesis, and revokes all cached audio Blob URLs to reclaim mobile RAM.
+   * Stops playback, cancels Web Speech synthesis, and revokes cached audio Blob URLs to reclaim mobile RAM.
+   * Keeps the loaded Kokoro worker alive across chapters so there is never a repeat download!
    */
   public releaseCache(): void {
     this.stop();

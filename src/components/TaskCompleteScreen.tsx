@@ -1,7 +1,8 @@
 import { useEffect } from 'react';
 import { ArrowRight, CheckCircle2, Map, RotateCcw } from 'lucide-react';
-import { ChapterCoordinate } from '../types/game';
+import { BadgeDefinition, ChapterCoordinate } from '../types/game';
 import { narrationManager } from '../utils/narration';
+import { BadgeGlyph, TIER_STYLES } from './BadgeIcon';
 import { NarrationBar } from './NarrationBar';
 
 interface TaskCompleteScreenProps {
@@ -11,6 +12,7 @@ interface TaskCompleteScreenProps {
   quizTotal: number;
   completedTotal: number;
   totalChapters: number;
+  newlyUnlockedBadges: BadgeDefinition[];
   onNextChapter: () => void;
   onReplay: () => void;
   onOpenChapters: () => void;
@@ -23,10 +25,12 @@ export function TaskCompleteScreen({
   quizTotal,
   completedTotal,
   totalChapters,
+  newlyUnlockedBadges,
   onNextChapter,
   onReplay,
   onOpenChapters,
 }: TaskCompleteScreenProps) {
+  const isPerfectQuiz = quizTotal > 0 && quizScore >= quizTotal;
   const isFinalAdventureComplete = !nextCoord;
   const celebrationNarration = isFinalAdventureComplete
     ? `Task complete. Praise be to God! You have walked faithfully through all 66 books and all ${totalChapters.toLocaleString()} chapters of Scripture, from Genesis Chapter 1 to Revelation Chapter 22. May His Word remain a lamp to your feet and a light to your path.`
@@ -73,6 +77,11 @@ export function TaskCompleteScreen({
             <p className="mt-1 text-2xl font-semibold text-[#f5f0e6] tabular-nums">
               {quizScore} / {quizTotal}
             </p>
+            {isPerfectQuiz && (
+              <p className="mt-1 text-[11px] font-semibold uppercase tracking-wide text-[#e8c36c]">
+                100% Perfect Score
+              </p>
+            )}
           </div>
           <div>
             <p className="text-xs text-[#b5ae9e]">Overall Progress</p>
@@ -81,6 +90,39 @@ export function TaskCompleteScreen({
             </p>
           </div>
         </div>
+
+        {newlyUnlockedBadges.length > 0 && (
+          <div className="mt-6 rounded-lg border border-[#d4a853]/50 bg-[#1c1912] p-4 text-left">
+            <p className="text-[11px] font-semibold uppercase tracking-[0.18em] text-[#d4a853]">
+              {newlyUnlockedBadges.length === 1
+                ? 'New Badge Unlocked'
+                : `${newlyUnlockedBadges.length} New Badges Unlocked`}
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              {newlyUnlockedBadges.map((b) => {
+                const st = TIER_STYLES[b.tier];
+                return (
+                  <div
+                    key={b.id}
+                    className={`flex items-center gap-3 rounded-lg border ${st.border} ${st.bg} p-3`}
+                  >
+                    <div
+                      className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-md border ${st.iconBg}`}
+                    >
+                      <BadgeGlyph icon={b.icon} className={`h-4 w-4 ${st.iconColor}`} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-display truncate text-xs font-semibold text-[#f5f0e6]">
+                        {b.title}
+                      </p>
+                      <p className="truncate text-[11px] text-[#b5ae9e]">{b.description}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {nextCoord ? (
           <div className="mt-6 rounded-lg border border-[#6c8c58]/60 bg-[#182218] p-4">

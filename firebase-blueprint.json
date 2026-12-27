@@ -1,0 +1,263 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Cross-device player profile settings, unlock progress, and sync revision for a single authenticated Google account.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name shown on profile and HUD.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "controlMode": {
+          "type": "string",
+          "description": "Preferred control layout for gameplay.",
+          "enum": ["pc", "android"]
+        },
+        "graphicsQuality": {
+          "type": "string",
+          "description": "Preferred 3D graphics quality preset.",
+          "enum": ["mobile-lite", "pc-high"]
+        },
+        "soundEnabled": {
+          "type": "boolean",
+          "description": "Whether procedural sound effects are enabled."
+        },
+        "highestUnlockedGlobalIndex": {
+          "type": "integer",
+          "description": "Highest unlocked global Bible chapter index (1 to 1189)."
+        },
+        "lastVisitedBookId": {
+          "type": "string",
+          "description": "Book slug of the most recently visited Bible book.",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-z0-9\\-]+$"
+        },
+        "lastVisitedChapter": {
+          "type": "integer",
+          "description": "Most recently visited chapter number within lastVisitedBookId (1 to 150)."
+        },
+        "unlockedBadgeIds": {
+          "type": "array",
+          "description": "Bounded list of unlocked achievement badge IDs (max 50)."
+        },
+        "syncVersion": {
+          "type": "integer",
+          "description": "Monotonic sync revision counter incremented on cloud changes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud account record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest synced update."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "controlMode",
+        "graphicsQuality",
+        "soundEnabled",
+        "highestUnlockedGlobalIndex",
+        "lastVisitedBookId",
+        "lastVisitedChapter",
+        "unlockedBadgeIds",
+        "syncVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CompletedChapter": {
+      "title": "CompletedChapter",
+      "description": "Best quiz score and completion record for a single Bible chapter.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "globalIndex": {
+          "type": "integer",
+          "description": "Global chapter index (1 to 1189)."
+        },
+        "quizScore": {
+          "type": "integer",
+          "description": "Best recorded quiz score (0 to 20)."
+        },
+        "quizTotal": {
+          "type": "integer",
+          "description": "Total number of questions in the chapter quiz (1 to 20)."
+        },
+        "attempts": {
+          "type": "integer",
+          "description": "Total completed quiz attempts for this chapter."
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp string of the latest completion.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "globalIndex",
+        "quizScore",
+        "quizTotal",
+        "attempts",
+        "completedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CollectedRelic": {
+      "title": "CollectedRelic",
+      "description": "Hidden 3D collectible relic discovered inside a chapter world.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "globalIndex": {
+          "type": "integer",
+          "description": "Global chapter index where the relic was found (1 to 1189)."
+        },
+        "relicType": {
+          "type": "string",
+          "description": "3D sculpture type of the discovered relic.",
+          "enum": [
+            "golden_scroll",
+            "olive_branch",
+            "oil_lamp",
+            "clay_vessel",
+            "bronze_compass",
+            "shepherd_harp",
+            "pearl_signet",
+            "silver_key"
+          ]
+        },
+        "foundAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO timestamp string when the relic was discovered.",
+          "maxLength": 40
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "globalIndex",
+        "relicType",
+        "foundAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChapterTextNote": {
+      "title": "ChapterTextNote",
+      "description": "User-saved custom study text or notes attached to a specific chapter.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "globalIndex": {
+          "type": "integer",
+          "description": "Global chapter index (1 to 1189)."
+        },
+        "label": {
+          "type": "string",
+          "description": "Short label for the saved chapter note.",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "text": {
+          "type": "string",
+          "description": "Saved chapter note or scripture study text.",
+          "minLength": 1,
+          "maxLength": 15000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when first synced."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "globalIndex",
+        "label",
+        "text",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private owner-only account sync document storing preferences, highest unlocked chapter, unlocked badge IDs, and sync revision counter."
+    },
+    "/users/{userId}/completedChapters/{chapterDocId}": {
+      "schema": { "$ref": "#/entities/CompletedChapter" },
+      "description": "Per-chapter quiz completion records for an authenticated player."
+    },
+    "/users/{userId}/collectedRelics/{relicDocId}": {
+      "schema": { "$ref": "#/entities/CollectedRelic" },
+      "description": "Hidden 3D collectible relics found by an authenticated player."
+    },
+    "/users/{userId}/chapterTexts/{textDocId}": {
+      "schema": { "$ref": "#/entities/ChapterTextNote" },
+      "description": "Custom study notes/texts saved by an authenticated player per chapter."
+    }
+  }
+}
