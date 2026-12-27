@@ -1,12 +1,14 @@
 import type { KokoroTTS } from 'kokoro-js';
 
 export type LocalMaleVoiceId = 'bm_george' | 'am_michael' | 'am_fenrir' | 'am_adam';
+export type LocalFemaleVoiceId = 'af_heart' | 'af_bella' | 'bf_emma' | 'af_nova';
+export type LocalVoiceId = LocalMaleVoiceId | LocalFemaleVoiceId;
 
 interface WorkerSynthesizeMessage {
   type: 'synthesize';
   requestId: number;
   text: string;
-  voice: LocalMaleVoiceId;
+  voice: LocalVoiceId;
   speed?: number;
 }
 

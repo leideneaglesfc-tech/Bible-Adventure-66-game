@@ -5,8 +5,10 @@
 import { SceneManager } from '../engine/SceneManager';
 
 export type LocalMaleVoiceId = 'bm_george' | 'am_michael' | 'am_fenrir' | 'am_adam';
+export type LocalFemaleVoiceId = 'af_heart' | 'af_bella' | 'bf_emma' | 'af_nova';
+export type LocalVoiceId = LocalMaleVoiceId | LocalFemaleVoiceId;
 export type CloudMaleVoiceId = 'Charon' | 'Fenrir' | 'Puck';
-export type NarratorVoice = LocalMaleVoiceId | CloudMaleVoiceId;
+export type NarratorVoice = LocalVoiceId | CloudMaleVoiceId;
 
 export interface VoiceOption {
   id: NarratorVoice;
@@ -22,6 +24,13 @@ export const LOCAL_MALE_VOICES: VoiceOption[] = [
   { id: 'am_adam', label: 'Adam', description: 'Clear & gentle voice (Unlimited)', engine: 'local' },
 ];
 
+export const LOCAL_FEMALE_VOICES: VoiceOption[] = [
+  { id: 'af_heart', label: 'Heart', description: 'Warm expressive storyteller (Unlimited)', engine: 'local' },
+  { id: 'bf_emma', label: 'Emma', description: 'Graceful British narrator (Unlimited)', engine: 'local' },
+  { id: 'af_bella', label: 'Bella', description: 'Rich gentle voice (Unlimited)', engine: 'local' },
+  { id: 'af_nova', label: 'Nova', description: 'Clear bright narrator (Unlimited)', engine: 'local' },
+];
+
 export const CLOUD_MALE_VOICES: VoiceOption[] = [
   { id: 'Charon', label: 'Charon', description: 'Cloud deep & warm storyteller', engine: 'cloud' },
   { id: 'Fenrir', label: 'Fenrir', description: 'Cloud rich & resonant voice', engine: 'cloud' },
@@ -29,11 +38,25 @@ export const CLOUD_MALE_VOICES: VoiceOption[] = [
 ];
 
 export const MALE_NARRATOR_VOICES: VoiceOption[] = [...LOCAL_MALE_VOICES, ...CLOUD_MALE_VOICES];
+export const ALL_NARRATOR_VOICES: VoiceOption[] = [
+  ...LOCAL_MALE_VOICES,
+  ...LOCAL_FEMALE_VOICES,
+  ...CLOUD_MALE_VOICES,
+];
 
-const LOCAL_VOICE_SET = new Set<string>(LOCAL_MALE_VOICES.map((v) => v.id));
+const LOCAL_VOICE_SET = new Set<string>([
+  ...LOCAL_MALE_VOICES.map((v) => v.id),
+  ...LOCAL_FEMALE_VOICES.map((v) => v.id),
+]);
 
-export function isLocalVoice(voice: NarratorVoice): voice is LocalMaleVoiceId {
+const FEMALE_VOICE_SET = new Set<string>(LOCAL_FEMALE_VOICES.map((v) => v.id));
+
+export function isLocalVoice(voice: NarratorVoice): voice is LocalVoiceId {
   return LOCAL_VOICE_SET.has(voice);
+}
+
+export function isFemaleVoice(voice: NarratorVoice): boolean {
+  return FEMALE_VOICE_SET.has(voice);
 }
 
 export type NarrationStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'error';
@@ -104,7 +127,7 @@ function saveTtsCooldown(untilMs: number): void {
 function loadSavedVoice(): NarratorVoice {
   try {
     const val = localStorage.getItem(VOICE_STORAGE_KEY);
-    if (val && MALE_NARRATOR_VOICES.some((v) => v.id === val)) {
+    if (val && ALL_NARRATOR_VOICES.some((v) => v.id === val)) {
       return val as NarratorVoice;
     }
   } catch {
@@ -220,7 +243,7 @@ function cancelWebSpeech(): void {
   }
 }
 
-function mapCloudVoiceToLocal(voice: NarratorVoice): LocalMaleVoiceId {
+function mapCloudVoiceToLocal(voice: NarratorVoice): LocalVoiceId {
   if (isLocalVoice(voice)) return voice;
   if (voice === 'Fenrir') return 'am_fenrir';
   if (voice === 'Puck') return 'am_adam';
@@ -429,7 +452,7 @@ class NarrationManager {
     });
   }
 
-  private synthesizeLocalChunk(text: string, voice: LocalMaleVoiceId): Promise<string> {
+  private synthesizeLocalChunk(text: string, voice: LocalVoiceId): Promise<string> {
     const worker = this.ensureWorker();
     const requestId = ++this.workerRequestSeq;
     return new Promise<string>((resolve, reject) => {
@@ -439,7 +462,7 @@ class NarrationManager {
         requestId,
         text,
         voice,
-        speed: voice === 'bm_george' ? 0.92 : voice === 'am_adam' ? 0.95 : 0.93,
+        speed: voice === 'bm_george' ? 0.92 : voice === 'am_adam' || voice === 'af_heart' ? 0.95 : 0.93,
       });
     });
   }
@@ -555,7 +578,7 @@ class NarrationManager {
   private async playWithLocalNeural(
     id: string,
     text: string,
-    localVoice: LocalMaleVoiceId,
+    localVoice: LocalVoiceId,
     token: number,
     fallbackCode: string | null = null
   ): Promise<boolean> {
@@ -660,30 +683,49 @@ class NarrationManager {
     try {
       cancelWebSpeech();
       const utterance = new SpeechSynthesisUtterance(cleanSpeakableText(text));
+      const wantsFemale = isFemaleVoice(this.state.voice);
       utterance.lang = 'en-US';
-      utterance.rate = this.state.voice === 'am_adam' || this.state.voice === 'Puck' ? 0.94 : 0.9;
-      utterance.pitch =
-        this.state.voice === 'am_fenrir' || this.state.voice === 'Fenrir' ? 0.84 : 0.88;
+      utterance.rate = this.state.voice === 'am_adam' || this.state.voice === 'Puck' || wantsFemale ? 0.94 : 0.9;
+      utterance.pitch = wantsFemale
+        ? 1.04
+        : this.state.voice === 'am_fenrir' || this.state.voice === 'Fenrir'
+        ? 0.84
+        : 0.88;
 
       const voices = window.speechSynthesis.getVoices();
-      const preferredMale =
-        voices.find(
-          (v) =>
-            /en/i.test(v.lang) &&
-            /(natural|neural|online)/i.test(v.name) &&
-            /(guy|andrew|brian|christopher|ryan|eric|william|daniel|george|male)/i.test(v.name)
-        ) ??
-        voices.find(
-          (v) =>
-            /en/i.test(v.lang) &&
-            /(google uk english male|daniel|david|mark|alex|matthew|guy|james|male|george|oliver|arthur)/i.test(
-              v.name
-            )
-        ) ??
-        voices.find((v) => /en-US/i.test(v.lang)) ??
-        voices.find((v) => /en/i.test(v.lang));
-      if (preferredMale) {
-        utterance.voice = preferredMale;
+      const preferredVoice = wantsFemale
+        ? voices.find(
+            (v) =>
+              /en/i.test(v.lang) &&
+              /(natural|neural|online)/i.test(v.name) &&
+              /(aria|jenny|sonia|emma|libby|clara|samantha|ava|michelle|female)/i.test(v.name)
+          ) ??
+          voices.find(
+            (v) =>
+              /en/i.test(v.lang) &&
+              /(samantha|victoria|karen|zira|susan|tessa|moira|google uk english female|female|emma|aria)/i.test(
+                v.name
+              )
+          ) ??
+          voices.find((v) => /en-US/i.test(v.lang)) ??
+          voices.find((v) => /en/i.test(v.lang))
+        : voices.find(
+            (v) =>
+              /en/i.test(v.lang) &&
+              /(natural|neural|online)/i.test(v.name) &&
+              /(guy|andrew|brian|christopher|ryan|eric|william|daniel|george|male)/i.test(v.name)
+          ) ??
+          voices.find(
+            (v) =>
+              /en/i.test(v.lang) &&
+              /(google uk english male|daniel|david|mark|alex|matthew|guy|james|male|george|oliver|arthur)/i.test(
+                v.name
+              )
+          ) ??
+          voices.find((v) => /en-US/i.test(v.lang)) ??
+          voices.find((v) => /en/i.test(v.lang));
+      if (preferredVoice) {
+        utterance.voice = preferredVoice;
       }
 
       this.activeChunks = splitIntoSubtitleChunks(text);

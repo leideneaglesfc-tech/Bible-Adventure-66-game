@@ -24,10 +24,15 @@ import {
 } from '../engine/LivingWorld';
 import { SoundscapeHudButton } from './SoundscapeControl';
 import {
-  DetailedHumanRig,
-  buildDetailedBird,
-  buildDetailedHuman,
-} from '../engine/ProceduralActors';
+  BibleCharacter,
+  createBibleCharacter,
+} from '../engine/BibleCharacterBuilder';
+import { getBookCharacterConfig } from '../data/bookCharacterMap';
+import { buildDetailedBird } from '../engine/ProceduralActors';
+import {
+  NarratorGender,
+  narratorVoice,
+} from '../services/narratorVoice';
 import {
   createBiomeTerrainTextures,
   createStoneMasonryTexture,
@@ -139,6 +144,15 @@ export function GenesisChapterEngine({
   const [interactionToast, setInteractionToast] = useState<WorldInteraction | null>(null);
   const [hudExpanded, setHudExpanded] = useState<boolean>(true);
   const [contextLost, setContextLost] = useState<boolean>(false);
+  const [voiceGender, setVoiceGender] = useState<NarratorGender>(() =>
+    narratorVoice.getGender()
+  );
+
+  useEffect(() => {
+    return narratorVoice.subscribe((state) => {
+      setVoiceGender(state.gender);
+    });
+  }, []);
 
   // Refs synced with React state so the WebGL loop never restarts unnecessarily
   const chapterMissionsRef = useRef<CreationMission[]>(sceneConfig.missions);
@@ -149,6 +163,7 @@ export function GenesisChapterEngine({
   const beaconOpenDayRef = useRef<number>(0);
   const celebratePulseRef = useRef<number>(0);
   const livingWorldRef = useRef<LivingWorldHandle | null>(null);
+  const bookCharConfigIdsRef = useRef<Set<string>>(new Set());
   const toastTimerRef = useRef<number | null>(null);
   const autoAdvanceTimerRef = useRef<number | null>(null);
   const relicCollectedRef = useRef<boolean>(relicCollected);
@@ -190,7 +205,7 @@ export function GenesisChapterEngine({
   useEffect(() => {
     let cancelled = false;
     clearAutoAdvanceTimer();
-    narrationManager.stop();
+    narratorVoice.stop();
     unlockedDaysRef.current = [];
     activeBeaconRef.current = 1;
     beaconOpenAnimRef.current = 0;
@@ -283,7 +298,7 @@ export function GenesisChapterEngine({
   useEffect(() => {
     modalOpenRef.current = Boolean(activeMissionModal) || showChapterReader;
     if (!activeMissionModal && !showChapterReader) {
-      narrationManager.stop();
+      narratorVoice.stop();
     }
   }, [activeMissionModal, showChapterReader]);
 
@@ -294,7 +309,7 @@ export function GenesisChapterEngine({
         window.clearTimeout(toastTimerRef.current);
         toastTimerRef.current = null;
       }
-      narrationManager.stop();
+      narratorVoice.stop();
     };
   }, []);
 
@@ -336,6 +351,7 @@ export function GenesisChapterEngine({
 
     setActiveMissionModal(mission);
     soundEngine.playDayUnlocked(day);
+    void narratorVoice.speak(mission.retelling, `${bookId}_${chapter}_station_${day}`);
   };
 
   const walkToBeacon = (day: number) => {
@@ -344,7 +360,7 @@ export function GenesisChapterEngine({
     const mission = missions.find((m) => m.day === clamped);
     if (!mission) return;
     clearAutoAdvanceTimer();
-    narrationManager.stop();
+    narratorVoice.stop();
     setActiveMissionModal(null);
     activeBeaconRef.current = clamped;
     setActiveBeacon(clamped);
@@ -357,7 +373,7 @@ export function GenesisChapterEngine({
       walkToBeacon(fromDay + 1);
     } else {
       clearAutoAdvanceTimer();
-      narrationManager.stop();
+      narratorVoice.stop();
       setActiveMissionModal(null);
       onStartQuiz();
     }
@@ -619,17 +635,10 @@ export function GenesisChapterEngine({
     waterMesh.receiveShadow = settings.enableShadows;
     scene.add(waterMesh);
 
-    // Anatomically-shaped playable traveler avatar + contact shadow + wade splash ring
-    const cloakHex = sceneConfig.isGenesis1 ? '#355c7d' : sceneConfig.themeColors.primary;
-    const sashHex = sceneConfig.isGenesis1 ? '#d4a853' : sceneConfig.themeColors.accent;
-    const traveler: DetailedHumanRig = buildDetailedHuman({
-      build: 'male',
-      robeHex: 0xefe7d8,
-      cloakHex,
-      sashHex,
-      skinHex: 0xd19f78,
-      prop: 'staff',
-      isTraveler: true,
+    // Book-themed player avatar + companion NPCs spawned across all 66 books via BibleCharacterBuilder
+    const bookCharConfig = getBookCharacterConfig(bookId);
+    bookCharConfigIdsRef.current = new Set(bookCharConfig.npcs.map((n) => n.id));
+    const traveler: BibleCharacter = createBibleCharacter(bookCharConfig.player, {
       isHighDetail,
       castShadow: settings.enableShadows,
     });
@@ -637,6 +646,36 @@ export function GenesisChapterEngine({
     const startZ = -1;
     traveler.group.position.set(startX, groundHeightAt(startX, startZ), startZ);
     scene.add(traveler.group);
+
+    const bookNpcColliders: StoryCollider[] = [];
+    const bookNpcs: {
+      character: BibleCharacter;
+      x: number;
+      z: number;
+      baseYaw: number;
+      greeting: string;
+      id: string;
+    }[] = bookCharConfig.npcs.map((npcSpec, idx) => {
+      const sx = npcSpec.spawn?.x ?? (idx % 2 === 0 ? -7.2 : 7.2);
+      const sz = npcSpec.spawn?.z ?? 4.8 + idx * 0.8;
+      const baseYaw = npcSpec.spawn?.yaw ?? Math.atan2(-sx, -sz);
+      const npcChar = createBibleCharacter(npcSpec, {
+        isHighDetail,
+        castShadow: settings.enableShadows,
+      });
+      npcChar.group.position.set(sx, groundHeightAt(sx, sz), sz);
+      npcChar.group.rotation.y = baseYaw;
+      scene.add(npcChar.group);
+      bookNpcColliders.push({ x: sx, z: sz, radius: 0.72 });
+      return {
+        character: npcChar,
+        x: sx,
+        z: sz,
+        baseYaw,
+        greeting: npcSpec.greeting || `Peace be with you on your journey through ${sceneConfig.bookName}.`,
+        id: npcSpec.id,
+      };
+    });
 
     const shadowTex = createRadialTexture('rgba(0,0,0,0.52)', 'rgba(0,0,0,0)');
     const playerShadow = new THREE.Mesh(
@@ -1267,11 +1306,12 @@ export function GenesisChapterEngine({
     let currentNearby: number | null = null;
     let currentNearbyInterId: string | null = null;
 
-    // Static solid obstacles (rocks, pavilion columns, story landmarks; trees added when grown)
+    // Static solid obstacles (rocks, pavilion columns, story landmarks, book NPCs; trees added when grown)
     const permanentStaticColliders: StoryCollider[] = [
       ...storyLandmarks.colliders,
       ...rockColliders,
       ...pavilionColliders,
+      ...bookNpcColliders,
     ];
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1650,26 +1690,34 @@ export function GenesisChapterEngine({
 
       traveler.group.position.set(playerPos.x, playerPos.y, playerPos.z);
       traveler.group.rotation.y = playerPos.yaw;
+      const isPlayerMoving = moveMag > 0.28;
+      const isPlayerWaving = celebratePulseRef.current > 0.05;
       if (playerGlbCtrl) {
-        playerGlbCtrl.setState(moveMag > 0.28 ? 'walk' : 'idle');
+        playerGlbCtrl.setState(isPlayerMoving ? 'walk' : isPlayerWaving ? 'wave' : 'idle');
         playerGlbCtrl.update(dt);
       } else {
-        const swing = Math.sin(walkPhase) * 0.52 * Math.min(1, moveMag / 4);
-        traveler.leftLeg.rotation.x = swing;
-        traveler.rightLeg.rotation.x = -swing;
-        traveler.leftArm.rotation.x = -swing * 0.8;
-        traveler.rightArm.rotation.x = swing * 0.45 - 0.12;
-        traveler.torsoGroup.scale.set(
-          1 + Math.sin(elapsed * 2.1) * 0.014,
-          1 + Math.sin(elapsed * 2.1) * 0.012,
-          1 + Math.sin(elapsed * 2.1) * 0.018
-        );
-        if (traveler.cloak) {
-          traveler.cloak.rotation.x =
-            0.08 +
-            Math.min(0.28, moveMag * 0.032) +
-            Math.sin(elapsed * 3.2) * 0.04 * phys.windStrength;
+        traveler.update(dt, isPlayerMoving, isPlayerWaving);
+      }
+
+      // Animate book-specific NPC companions: turn smoothly toward player and wave when nearby
+      let nearestBookNpc: (typeof bookNpcs)[number] | null = null;
+      let nearestBookNpcDist = 3.6;
+      for (let i = 0; i < bookNpcs.length; i++) {
+        const npc = bookNpcs[i];
+        const distNpc = Math.hypot(playerPos.x - npc.x, playerPos.z - npc.z);
+        const isWavingNpc = distNpc < 5.2;
+        if (distNpc < nearestBookNpcDist) {
+          nearestBookNpcDist = distNpc;
+          nearestBookNpc = npc;
         }
+        const desiredYaw = isWavingNpc
+          ? Math.atan2(playerPos.x - npc.x, playerPos.z - npc.z)
+          : npc.baseYaw;
+        let yawDiff = desiredYaw - npc.character.group.rotation.y;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        npc.character.group.rotation.y += yawDiff * Math.min(1, dt * 4.5);
+        npc.character.update(dt, false, isWavingNpc);
       }
 
       // Footstep dust puffs & shoreline wade ripple ring
@@ -1932,7 +1980,18 @@ export function GenesisChapterEngine({
         setNearbyDay(foundNearby);
       }
 
-      const foundInter = foundNearby === null ? livingResult.nearbyInteraction : null;
+      const npcInteraction: WorldInteraction | null = nearestBookNpc
+        ? {
+            id: nearestBookNpc.id,
+            kind: 'human',
+            name: nearestBookNpc.character.label,
+            actionLabel: 'Speak with',
+            message: nearestBookNpc.greeting,
+            position: { x: nearestBookNpc.x, z: nearestBookNpc.z },
+          }
+        : null;
+      const foundInter =
+        foundNearby === null ? npcInteraction ?? livingResult.nearbyInteraction : null;
       const foundInterId = foundInter?.id ?? null;
       if (foundInterId !== currentNearbyInterId) {
         currentNearbyInterId = foundInterId;
@@ -1943,6 +2002,10 @@ export function GenesisChapterEngine({
         interactTriggerRef.current = false;
         if (foundNearby !== null) {
           openMissionBeacon(foundNearby);
+        } else if (npcInteraction !== null && foundInter?.id === npcInteraction.id) {
+          celebratePulseRef.current = 1.25;
+          showWorldGreeting(npcInteraction);
+          void narratorVoice.speak(npcInteraction.message, `npc_${npcInteraction.id}`);
         } else if (foundInter !== null) {
           const triggered = livingWorld.triggerInteraction(foundInter.id);
           if (triggered) {
@@ -1996,6 +2059,8 @@ export function GenesisChapterEngine({
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
         livingWorld.dispose();
+        traveler.dispose();
+        bookNpcs.forEach((npc) => npc.character.dispose());
         glbControllers.forEach((ctrl) => ctrl.dispose());
         glbControllers.length = 0;
         terrainTexSet.dispose();
@@ -2094,7 +2159,10 @@ export function GenesisChapterEngine({
         <div className="pointer-events-auto flex items-center gap-2 rounded-lg border border-[#f5f0e6]/15 bg-[#0e1117]/88 px-3 py-2">
           <button
             type="button"
-            onClick={onExit}
+            onClick={() => {
+              narratorVoice.stop();
+              onExit();
+            }}
             className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[#f5f0e6] hover:text-[#d4a853] sm:text-sm"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -2156,6 +2224,16 @@ export function GenesisChapterEngine({
               </>
             )}
           </button>
+          <button
+            type="button"
+            onClick={() => narratorVoice.toggleGender()}
+            className="inline-flex cursor-pointer items-center gap-1 rounded px-2 py-1.5 text-[11px] font-medium text-[#f5f0e6] hover:bg-[#1c2230]"
+            title={`Narrator Voice: ${voiceGender === 'male' ? 'Male' : 'Female'} (click to switch)`}
+            aria-label={`Switch narrator voice, currently ${voiceGender}`}
+          >
+            <span className="text-[#d4a853]">{voiceGender === 'male' ? 'Male' : 'Female'}</span>
+            <span className="hidden text-[#b5ae9e] sm:inline">Voice</span>
+          </button>
           <SoundscapeHudButton />
           <button
             type="button"
@@ -2181,8 +2259,14 @@ export function GenesisChapterEngine({
               if (nearbyDay !== null) {
                 openMissionBeacon(nearbyDay);
               } else if (nearbyInteraction !== null) {
-                const triggered = livingWorldRef.current?.triggerInteraction(nearbyInteraction.id);
-                if (triggered) showWorldGreeting(triggered);
+                if (bookCharConfigIdsRef.current.has(nearbyInteraction.id)) {
+                  celebratePulseRef.current = 1.25;
+                  showWorldGreeting(nearbyInteraction);
+                  void narratorVoice.speak(nearbyInteraction.message, `npc_${nearbyInteraction.id}`);
+                } else {
+                  const triggered = livingWorldRef.current?.triggerInteraction(nearbyInteraction.id);
+                  if (triggered) showWorldGreeting(triggered);
+                }
               }
             }}
             className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d4a853] bg-[#0e1117]/92 px-4 py-2.5 text-sm font-semibold text-[#f5f0e6] transition-transform hover:scale-[1.02]"
@@ -2389,7 +2473,6 @@ export function GenesisChapterEngine({
                 text={activeMissionModal.retelling}
                 label={`Listen · ${sceneConfig.stationNoun} ${activeMissionModal.day}`}
                 compact
-                forceAutoStart
                 onComplete={handleMissionNarrationComplete}
               />
             </div>
@@ -2449,7 +2532,10 @@ export function GenesisChapterEngine({
               </div>
               <button
                 type="button"
-                onClick={() => setShowChapterReader(false)}
+                onClick={() => {
+                  narratorVoice.stop();
+                  setShowChapterReader(false);
+                }}
                 className="cursor-pointer rounded-md border border-[#f5f0e6]/20 px-3 py-1.5 text-xs font-medium text-[#f5f0e6] hover:border-[#d4a853]"
               >
                 Close

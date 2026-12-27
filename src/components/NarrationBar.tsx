@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Download, Loader2, Pause, Play, RotateCcw, Square, Volume2 } from 'lucide-react';
 import {
   CLOUD_MALE_VOICES,
+  LOCAL_FEMALE_VOICES,
   LOCAL_MALE_VOICES,
   NarrationState,
   NarratorVoice,
@@ -145,6 +146,13 @@ export function NarrationBar({
             >
               <optgroup label="Local Unlimited Male (No Limits)">
                 {LOCAL_MALE_VOICES.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label} · {v.description}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Local Unlimited Female (No Limits)">
+                {LOCAL_FEMALE_VOICES.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.label} · {v.description}
                   </option>
