@@ -8,6 +8,7 @@ import {
   NarratorVoice,
   narrationManager,
 } from '../utils/narration';
+import { narratorVoice } from '../services/narratorVoice';
 
 interface NarrationBarProps {
   clipId: string;
@@ -43,6 +44,7 @@ export function NarrationBar({
     if (shouldAuto && text.trim() && autoStartedRef.current !== clipId) {
       autoStartedRef.current = clipId;
       completedFiredRef.current = null;
+      narratorVoice.unlockAudio();
       void narrationManager.play(clipId, text);
     }
   }, [allowAutoStart, clipId, forceAutoStart, state.autoNarrate, text]);
@@ -74,14 +76,21 @@ export function NarrationBar({
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={isLoading || !text.trim()}
-            onClick={() => narrationManager.play(clipId, text)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#d4a853] px-3 py-1.5 text-xs font-semibold text-[#0e1117] whitespace-nowrap transition-colors hover:bg-[#e2bc6f] disabled:cursor-wait disabled:opacity-75"
+            disabled={!text.trim()}
+            onClick={() => {
+              narratorVoice.unlockAudio();
+              if (isLoading) {
+                narratorVoice.fallbackToBrowserSpeechNow(clipId, text);
+              } else {
+                void narrationManager.play(clipId, text);
+              }
+            }}
+            className="inline-flex cursor-pointer items-center gap-1.5 rounded-md bg-[#d4a853] px-3 py-1.5 text-xs font-semibold text-[#0e1117] whitespace-nowrap transition-colors hover:bg-[#e2bc6f] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isLoading ? (
               <>
                 <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                <span>Preparing voice…</span>
+                <span>Play / Speak</span>
               </>
             ) : isPlaying ? (
               <>
@@ -128,7 +137,12 @@ export function NarrationBar({
             <input
               type="checkbox"
               checked={state.autoNarrate}
-              onChange={(e) => narrationManager.setAutoNarrate(e.target.checked)}
+              onChange={(e) => {
+                if (e.target.checked) {
+                  narratorVoice.unlockAudio();
+                }
+                narrationManager.setAutoNarrate(e.target.checked);
+              }}
               className="h-3.5 w-3.5 accent-[#d4a853]"
             />
             <span>Auto</span>

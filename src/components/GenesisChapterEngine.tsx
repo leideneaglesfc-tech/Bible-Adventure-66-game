@@ -33,10 +33,12 @@ import {
   NarratorGender,
   narratorVoice,
 } from '../services/narratorVoice';
+import { getBookById } from '../data/bibleCatalog';
 import {
-  createBiomeTerrainTextures,
-  createStoneMasonryTexture,
-} from '../engine/ProceduralTextures';
+  buildBiblicalWorld,
+  getEraFromBook,
+} from '../engine/BiblicalWorldBuilder';
+import { createStoneMasonryTexture } from '../engine/ProceduralTextures';
 import { ModelLoader, SkinnedActorController } from '../engine/ModelLoader';
 import {
   StoryCollider,
@@ -487,126 +489,55 @@ export function GenesisChapterEngine({
     const groundHeightAt = envProfile.groundHeightAt;
     const phys = envProfile.physics;
 
-    // Terrain mesh extending naturally beneath water with paired biome albedo + bump textures
-    const terrainTexSet = createBiomeTerrainTextures(envProfile.biome, isHighDetail, maxAniso);
+    // Era-accurate undulating biblical terrain, multi-part trees (olive/palm/cedar), boulders & horizon ridges
+    const waterStartCol = new THREE.Color(sceneConfig.waterStartHex);
+    const waterEndCol = new THREE.Color(sceneConfig.waterEndHex);
+    const isGenesis1Scene = sceneConfig.bookId === 'genesis' && sceneConfig.chapter === 1;
     const terrainStartCol = new THREE.Color(sceneConfig.terrainStartHex);
     const terrainEndCol = new THREE.Color(sceneConfig.terrainEndHex);
     const terrainShoreCol = new THREE.Color(sceneConfig.shoreHex);
-    const waterStartCol = new THREE.Color(sceneConfig.waterStartHex);
-    const waterEndCol = new THREE.Color(sceneConfig.waterEndHex);
-
-    // Biome-specific fine tinting so desert/Eden/Babel/Heavenly City landscapes feel unmistakable
-    const rockSlopeCol = new THREE.Color('#6f6a60');
-    const seabedCol = new THREE.Color('#2d4d5a');
-    const lushRiverCol = new THREE.Color('#3b7a3f');
-    const duneCrestCol = new THREE.Color('#e6c88e');
     if (envProfile.biome === 'desert_exodus') {
       terrainEndCol.set('#d5b179');
       terrainShoreCol.set('#e0c89d');
       terrainStartCol.set('#a8895e');
-      rockSlopeCol.set('#8f6f4c');
     } else if (envProfile.biome === 'eden_garden') {
       terrainEndCol.set('#4e8c4b');
       terrainShoreCol.set('#c9bb92');
-      rockSlopeCol.set('#736d5e');
     } else if (envProfile.biome === 'babel_plain') {
       terrainEndCol.set('#b89a6f');
       terrainShoreCol.set('#a38b69');
-      rockSlopeCol.set('#836e54');
     } else if (envProfile.biome === 'heavenly_city') {
       terrainEndCol.set('#dcd8cf');
       terrainShoreCol.set('#efe7d1');
-      rockSlopeCol.set('#c6bfa8');
-    } else if (envProfile.biome === 'flood_waters') {
-      rockSlopeCol.set('#5a626b');
     }
 
-    const terrainSegs = isHighDetail
-      ? Math.round(108 * settings.segmentScale)
-      : Math.round(48 * settings.segmentScale);
-    const terrainGeo = new THREE.PlaneGeometry(96, 96, terrainSegs, terrainSegs);
-    terrainGeo.rotateX(-Math.PI / 2);
-    const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(posAttr.count * 3);
-    for (let i = 0; i < posAttr.count; i++) {
-      const vx = posAttr.getX(i);
-      const vz = posAttr.getZ(i);
-      const vy = groundHeightAt(vx, vz);
-      posAttr.setY(i, vy);
-      const c = vy < 0.05 ? terrainStartCol.clone().multiplyScalar(0.86) : terrainStartCol;
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
-    }
-    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    terrainGeo.computeVertexNormals();
-    const normAttr = terrainGeo.attributes.normal as THREE.BufferAttribute;
-
-    // Multi-biome vertex color blending (seabed, wet shore/riverbanks, rolling meadow/dune mottling, rock slopes)
-    const writeBlendedTerrainColor = (
-      i: number,
-      target: THREE.Color
-    ): void => {
-      const vx = posAttr.getX(i);
-      const vy = posAttr.getY(i);
-      const vz = posAttr.getZ(i);
-      const ny = normAttr.getY(i);
-      const relH = vy - phys.waterLevel;
-      const mottle =
-        Math.sin(vx * 0.23) * Math.cos(vz * 0.19) * 0.5 +
-        Math.sin((vx + vz) * 0.11) * 0.35 +
-        0.5;
-
-      if (relH < -0.18) {
-        const depthT = THREE.MathUtils.clamp((-0.18 - relH) / 1.4, 0, 1);
-        target.copy(terrainShoreCol).lerp(seabedCol, depthT * 0.78);
-        return;
-      }
-
-      if (relH < 0.34) {
-        const shoreT = THREE.MathUtils.clamp((relH + 0.18) / 0.52, 0, 1);
-        target.copy(terrainShoreCol).lerp(terrainEndCol, shoreT * shoreT);
-        if (relH < 0.12) target.multiplyScalar(0.92); // wet shoreline darkening
-      } else {
-        target.copy(terrainEndCol);
-        if (envProfile.biome === 'desert_exodus') {
-          target.lerp(duneCrestCol, THREE.MathUtils.clamp((mottle - 0.2) * 0.48, 0, 0.42));
-        } else {
-          // Organic sunlit meadow patches vs rich shaded grass
-          const shade = THREE.MathUtils.lerp(0.86, 1.12, THREE.MathUtils.clamp(mottle, 0, 1));
-          target.multiplyScalar(shade);
-          if (envProfile.biome === 'eden_garden') {
-            const riverDist = Math.min(Math.abs(vx), Math.abs(vz));
-            if (riverDist < 2.2) {
-              target.lerp(lushRiverCol, (1 - riverDist / 2.2) * 0.42);
-            }
-          }
-        }
-      }
-
-      // Slope-driven rock blending for steeper hillsides and cliffs
-      const steepness = 1 - Math.max(0, ny);
-      if (steepness > 0.12) {
-        const rockT = THREE.MathUtils.clamp((steepness - 0.12) / 0.22, 0, 0.85);
-        target.lerp(rockSlopeCol, rockT);
-      }
-      if (vy > 1.85) {
-        _colorC.copy(rockSlopeCol).multiplyScalar(1.06);
-        target.lerp(_colorC, THREE.MathUtils.clamp((vy - 1.85) / 1.8, 0, 0.35));
-      }
-    };
-
-    const terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      map: terrainTexSet.albedo,
-      bumpMap: isHighDetail ? terrainTexSet.bump : undefined,
-      bumpScale: isHighDetail ? 0.14 : 0,
-      roughness: envProfile.biome === 'heavenly_city' ? 0.65 : 0.92,
-      metalness: envProfile.biome === 'heavenly_city' ? 0.12 : 0.02,
+    const bookNumber = getBookById(bookId).order;
+    const biblicalEra = getEraFromBook(bookNumber, chapter);
+    const biblicalWorld = buildBiblicalWorld(biblicalEra, isHighDetail, {
+      customGroundHeightAt: groundHeightAt,
+      terrainBiome: envProfile.biome,
+      waterLevel: phys.waterLevel,
+      terrainStartHex: terrainStartCol.getHex(),
+      terrainEndHex: terrainEndCol.getHex(),
+      shoreHex: terrainShoreCol.getHex(),
+      startBarren: isGenesis1Scene,
+      initialFoliageGrowth: isGenesis1Scene ? 0.001 : 1.0,
+      excludeZones: [
+        ...sceneConfig.missions.map((m) => ({
+          x: m.position.x,
+          z: m.position.z,
+          radius: 3.4,
+        })),
+        { x: 0, z: 12, radius: 5.2 },
+        { x: 0, z: -1, radius: 2.2 },
+      ],
+      seed: 1337 + sceneConfig.globalIndex * 31,
+      castShadow: settings.enableShadows,
+      receiveShadow: settings.enableShadows,
+      maxAnisotropy: maxAniso,
     });
-    const terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
-    terrainMesh.receiveShadow = settings.enableShadows;
-    scene.add(terrainMesh);
+    scene.add(biblicalWorld.root);
+    const { treePositions, treeColliders, rockColliders } = biblicalWorld;
 
     // Surrounding waters stretching to horizon fog (animated surface waves + clearcoat sheen on PC High)
     const waterSegs = isHighDetail ? 32 : 16;
@@ -799,167 +730,11 @@ export function GenesisChapterEngine({
     cloudGroup.scale.setScalar(0.001);
     scene.add(cloudGroup);
 
-    // Station 3 — Biome-adapted Instanced Trees (Palm/Cypress in desert/Galilee, Lush Conifers elsewhere)
-    const treeCount = isHighDetail ? 56 : 38;
-    const trunkGeo = new THREE.CylinderGeometry(
-      envProfile.isPalmOrCypress ? 0.11 : 0.16,
-      envProfile.isPalmOrCypress ? 0.19 : 0.26,
-      envProfile.isPalmOrCypress ? 3.1 : 2.2,
-      isHighDetail ? 10 : 7
-    );
-    trunkGeo.translate(0, envProfile.isPalmOrCypress ? 1.55 : 1.1, 0);
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x614732, roughness: 0.92 });
-    const canopyGeo = envProfile.isPalmOrCypress
-      ? new THREE.DodecahedronGeometry(1.35, 1)
-      : new THREE.ConeGeometry(1.45, 2.9, isHighDetail ? 10 : 7);
-    if (envProfile.isPalmOrCypress) {
-      canopyGeo.scale(1.25, 0.42, 1.25);
-      canopyGeo.translate(0, 3.25, 0);
-    } else {
-      canopyGeo.translate(0, 2.9, 0);
-    }
-    const canopyMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
-
-    const trunksMesh = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-    const canopiesMesh = new THREE.InstancedMesh(canopyGeo, canopyMat, treeCount);
-    trunksMesh.castShadow = settings.enableShadows;
-    canopiesMesh.castShadow = settings.enableShadows;
-    const treePositions: { x: number; y: number; z: number; s: number; rot: number }[] = [];
-    let seed = 1337 + sceneConfig.globalIndex * 31;
-    const rand = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    const baseCanopyHsl = { h: 0.26, s: 0.36, l: 0.31 };
-    if (!sceneConfig.isGenesis1) {
-      terrainEndCol.getHSL(baseCanopyHsl);
-      baseCanopyHsl.s = THREE.MathUtils.clamp(baseCanopyHsl.s * 1.05, 0.25, 0.55);
-      baseCanopyHsl.l = THREE.MathUtils.clamp(baseCanopyHsl.l * 0.85, 0.22, 0.42);
-    }
-
-    let placed = 0;
-    let tries = 0;
-    while (placed < treeCount && tries < 600) {
-      tries++;
-      const ang = rand() * Math.PI * 2;
-      const rad = 7 + rand() * 14.5;
-      const tx = Math.cos(ang) * rad;
-      const tz = Math.sin(ang) * rad;
-      const ty = groundHeightAt(tx, tz);
-      if (ty < 0.35) continue;
-      const nearBeacon = sceneConfig.missions.some(
-        (m) => Math.hypot(m.position.x - tx, m.position.z - tz) < 3.4
-      );
-      if (nearBeacon || Math.hypot(tx - pavX, tz - pavZ) < 5.2) continue;
-      treePositions.push({
-        x: tx,
-        y: ty - 0.1,
-        z: tz,
-        s: 0.78 + rand() * 0.55,
-        rot: rand() * Math.PI * 2,
-      });
-      const tint = new THREE.Color().setHSL(
-        baseCanopyHsl.h + (rand() - 0.5) * 0.06,
-        baseCanopyHsl.s,
-        baseCanopyHsl.l + rand() * 0.12
-      );
-      canopiesMesh.setColorAt(placed, tint);
-      placed++;
-    }
-    trunksMesh.count = treePositions.length;
-    canopiesMesh.count = treePositions.length;
-    trunksMesh.frustumCulled = false;
-    canopiesMesh.frustumCulled = false;
-    for (let i = 0; i < treePositions.length; i++) {
-      const t = treePositions[i];
-      _dummy.position.set(t.x, t.y, t.z);
-      _dummy.rotation.set(0, t.rot, 0);
-      _dummy.scale.setScalar(0.001);
-      _dummy.updateMatrix();
-      trunksMesh.setMatrixAt(i, _dummy.matrix);
-      canopiesMesh.setMatrixAt(i, _dummy.matrix);
-    }
-    trunksMesh.instanceMatrix.needsUpdate = true;
-    canopiesMesh.instanceMatrix.needsUpdate = true;
-    if (canopiesMesh.instanceColor) {
-      canopiesMesh.instanceColor.needsUpdate = true;
-    }
-    const treesGroup = new THREE.Group();
-    treesGroup.add(trunksMesh, canopiesMesh);
-    scene.add(treesGroup);
-
-    // Solid trunk colliders for all placed trees (active once trees have grown)
-    const treeColliders: StoryCollider[] = treePositions.map((t) => ({
-      x: t.x,
-      z: t.z,
-      radius: 0.38 * t.s,
-    }));
-
-    // Optional custom tree.glb replacement (clones template across treePositions when provided)
+    // Optional custom tree.glb replacement (clones template across biblicalWorld.treePositions when provided)
     const customTreesGroup = new THREE.Group();
     customTreesGroup.visible = false;
     scene.add(customTreesGroup);
     const customTreeClones: { group: THREE.Object3D; baseScale: number }[] = [];
-
-    // Extra lush wildflower / grass tufts on PC High for living meadow feel
-    let grassTufts: THREE.InstancedMesh | null = null;
-    if (isHighDetail && envProfile.biome !== 'desert_exodus' && envProfile.biome !== 'babel_plain') {
-      const tuftCount = 120;
-      const tuftGeo = new THREE.ConeGeometry(0.14, 0.42, 5);
-      tuftGeo.translate(0, 0.21, 0);
-      const tuftMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.88 });
-      grassTufts = new THREE.InstancedMesh(tuftGeo, tuftMat, tuftCount);
-      for (let i = 0; i < tuftCount; i++) {
-        const ang = rand() * Math.PI * 2;
-        const rad = 2.5 + rand() * 17.5;
-        const gx = Math.cos(ang) * rad;
-        const gz = Math.sin(ang) * rad;
-        const gy = groundHeightAt(gx, gz);
-        _dummy.position.set(gx, gy - 0.04, gz);
-        _dummy.rotation.set(0, rand() * Math.PI, 0);
-        _dummy.scale.set(0.8 + rand() * 0.6, 0.7 + rand() * 0.85, 0.8 + rand() * 0.6);
-        _dummy.updateMatrix();
-        grassTufts.setMatrixAt(i, _dummy.matrix);
-        const col = new THREE.Color().setHSL(
-          i % 7 === 0 ? 0.11 : 0.26 + (rand() - 0.5) * 0.05,
-          i % 7 === 0 ? 0.72 : 0.42,
-          i % 7 === 0 ? 0.68 : 0.38 + rand() * 0.12
-        );
-        grassTufts.setColorAt(i, col);
-      }
-      grassTufts.instanceMatrix.needsUpdate = true;
-      if (grassTufts.instanceColor) grassTufts.instanceColor.needsUpdate = true;
-      grassTufts.frustumCulled = false;
-      scene.add(grassTufts);
-    }
-
-    // Scenic boulders grounded around the island
-    const rockGeo = new THREE.DodecahedronGeometry(0.85, 0);
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: 0x77736a,
-      roughness: 0.92,
-      metalness: 0.04,
-    });
-    const rocksMesh = new THREE.InstancedMesh(rockGeo, rockMat, 24);
-    const rockColliders: StoryCollider[] = [];
-    for (let i = 0; i < 24; i++) {
-      const ang = (i / 24) * Math.PI * 2 + rand() * 0.25;
-      const rad = 14 + rand() * 7;
-      const rx = Math.cos(ang) * rad;
-      const rz = Math.sin(ang) * rad;
-      const ry = groundHeightAt(rx, rz);
-      const sx = 0.8 + rand() * 0.9;
-      const sy = 0.5 + rand() * 0.6;
-      const sz = 0.8 + rand() * 0.8;
-      _dummy.position.set(rx, ry + 0.15, rz);
-      _dummy.rotation.set(rand(), rand() * Math.PI, rand());
-      _dummy.scale.set(sx, sy, sz);
-      _dummy.updateMatrix();
-      rocksMesh.setMatrixAt(i, _dummy.matrix);
-      rockColliders.push({ x: rx, z: rz, radius: 0.72 * Math.max(sx, sz) });
-    }
-    rocksMesh.computeBoundingSphere();
-    scene.add(rocksMesh);
 
     // Station 4 — Sun, Soft Sun Halo (PC High), Crescent Moon & Stars
     const sunDisc = new THREE.Mesh(
@@ -1003,6 +778,11 @@ export function GenesisChapterEngine({
 
     const starCount = 160;
     const starPositions = new Float32Array(starCount * 3);
+    let starSeed = 1337 + sceneConfig.globalIndex * 31;
+    const rand = () => {
+      starSeed = (starSeed * 16807) % 2147483647;
+      return (starSeed - 1) / 2147483646;
+    };
     for (let i = 0; i < starCount; i++) {
       const theta = rand() * Math.PI * 2;
       const phi = rand() * Math.PI * 0.42;
@@ -1296,12 +1076,7 @@ export function GenesisChapterEngine({
       if (sunHaloSprite) sunHaloSprite.position.y = 32;
       moonDisc.position.y = 26;
       starsMat.opacity = 0.72;
-      const colAttr = terrainGeo.attributes.color as THREE.BufferAttribute;
-      for (let i = 0; i < colAttr.count; i++) {
-        writeBlendedTerrainColor(i, _colorA);
-        colAttr.setXYZ(i, _colorA.r, _colorA.g, _colorA.b);
-      }
-      colAttr.needsUpdate = true;
+      biblicalWorld.setTerrainMix(1);
     }
     let currentNearby: number | null = null;
     let currentNearbyInterId: string | null = null;
@@ -1495,8 +1270,7 @@ export function GenesisChapterEngine({
         customTreesGroup.add(holder);
         customTreeClones.push({ group: holder, baseScale: t.s });
       });
-      trunksMesh.visible = false;
-      canopiesMesh.visible = false;
+      biblicalWorld.setTreesVisible(false);
       customTreesGroup.visible = true;
     });
 
@@ -1808,7 +1582,7 @@ export function GenesisChapterEngine({
       _colorA.copy(envDay1 ? waterEndCol : waterStartCol);
       waterMat.color.lerp(_colorA, dt * 1.2);
 
-      // Update storyline weather particles & landmarks
+      // Update storyline weather particles, landmarks, and animated biblical world (trees, flora, motes)
       if (weatherSystem) weatherSystem.update(elapsed, dt);
       storyLandmarks.update(elapsed, dt, unlocked.length);
 
@@ -1817,36 +1591,22 @@ export function GenesisChapterEngine({
       cloudGroup.scale.setScalar(day2Growth);
       cloudGroup.rotation.y += dt * 0.02 * phys.windStrength;
 
-      // Day 3 trees (instanced fallback or custom tree.glb clones) & flourishing blended terrain
+      // Day 3 multi-part biblical trees (or custom tree.glb clones) & flourishing blended terrain
       day3Growth = THREE.MathUtils.damp(day3Growth, envDay3 ? 1 : 0.001, 2.2, dt);
       if (customTreeClones.length > 0) {
         for (let i = 0; i < customTreeClones.length; i++) {
           customTreeClones[i].group.scale.setScalar(customTreeClones[i].baseScale * day3Growth);
         }
       } else {
-        for (let i = 0; i < treePositions.length; i++) {
-          const t = treePositions[i];
-          _dummy.position.set(t.x, t.y, t.z);
-          _dummy.rotation.set(0, t.rot, 0);
-          _dummy.scale.setScalar(t.s * day3Growth);
-          _dummy.updateMatrix();
-          trunksMesh.setMatrixAt(i, _dummy.matrix);
-          canopiesMesh.setMatrixAt(i, _dummy.matrix);
-        }
-        trunksMesh.instanceMatrix.needsUpdate = true;
-        canopiesMesh.instanceMatrix.needsUpdate = true;
+        biblicalWorld.setFoliageGrowth(day3Growth);
       }
 
       if (envDay3 && terrainGreenMix < 0.995) {
         terrainGreenMix = Math.min(1, terrainGreenMix + dt * 0.9);
-        const colAttr = terrainGeo.attributes.color as THREE.BufferAttribute;
-        for (let i = 0; i < colAttr.count; i++) {
-          writeBlendedTerrainColor(i, _colorA);
-          _colorB.copy(terrainStartCol).lerp(_colorA, terrainGreenMix);
-          colAttr.setXYZ(i, _colorB.r, _colorB.g, _colorB.b);
-        }
-        colAttr.needsUpdate = true;
+        biblicalWorld.setTerrainMix(terrainGreenMix);
       }
+
+      biblicalWorld.update(elapsed);
 
       // Day 4 sun, soft halo billboard, moon & stars
       sunDisc.position.y = THREE.MathUtils.damp(sunDisc.position.y, envDay4 ? 32 : -10, 1.4, dt);
@@ -2058,17 +1818,16 @@ export function GenesisChapterEngine({
         window.removeEventListener('resize', onResize);
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+        biblicalWorld.dispose();
         livingWorld.dispose();
         traveler.dispose();
         bookNpcs.forEach((npc) => npc.character.dispose());
         glbControllers.forEach((ctrl) => ctrl.dispose());
         glbControllers.length = 0;
-        terrainTexSet.dispose();
         shadowTex.dispose();
         glowTex.dispose();
         particleTex.dispose();
         if (sunHaloTex) sunHaloTex.dispose();
-        void grassTufts;
       }
     );
 

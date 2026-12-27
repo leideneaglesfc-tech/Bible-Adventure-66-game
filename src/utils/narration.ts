@@ -272,6 +272,9 @@ class NarrationManager {
   private preloadWaiters: { resolve: (ok: boolean) => void }[] = [];
   private localModelReady = loadLocalModelCached();
   private preloadInFlight = false;
+  private localInitTimedOut = false;
+  private audioUnlocked = false;
+  private readonly localTtsTimeoutMs = 3000;
 
   private state: NarrationState = {
     status: 'idle',
@@ -349,6 +352,9 @@ class NarrationManager {
       };
 
       if (data.type === 'progress') {
+        if (this.localInitTimedOut && !this.preloadInFlight) {
+          return;
+        }
         this.emit({
           modelProgress: data.progress ?? 0,
           modelStatus: data.statusText ?? 'Loading local voice…',
@@ -358,6 +364,7 @@ class NarrationManager {
 
       if (data.type === 'ready') {
         this.localModelReady = true;
+        this.localInitTimedOut = false;
         this.preloadInFlight = false;
         saveLocalModelCached(true);
         this.emit({
@@ -452,17 +459,103 @@ class NarrationManager {
     });
   }
 
-  private synthesizeLocalChunk(text: string, voice: LocalVoiceId): Promise<string> {
+  /**
+   * Unlocks audio playback synchronously inside a user gesture (critical for Android / mobile Chrome).
+   */
+  public unlockAudio(): void {
+    if (typeof window === 'undefined') return;
+    if (!this.audio) {
+      this.audio = new Audio();
+      this.audio.setAttribute('playsinline', 'true');
+      this.audio.preload = 'auto';
+    }
+    if (!this.audioUnlocked) {
+      this.audioUnlocked = true;
+      try {
+        // Tiny silent WAV data URI unlocks HTMLAudioElement on mobile browsers inside a user tap
+        this.audio.src =
+          'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+        const p = this.audio.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            if (this.state.status === 'idle') {
+              this.audio?.pause();
+            }
+          }).catch(() => {
+            // Allow retry on next user gesture
+            this.audioUnlocked = false;
+          });
+        }
+      } catch {
+        this.audioUnlocked = false;
+      }
+    }
+    try {
+      if ('speechSynthesis' in window) {
+        // Prime browser voices list early on Chrome / Android
+        window.speechSynthesis.getVoices();
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private synthesizeLocalChunk(
+    text: string,
+    voice: LocalVoiceId,
+    timeoutMs = 0
+  ): Promise<string> {
     const worker = this.ensureWorker();
     const requestId = ++this.workerRequestSeq;
     return new Promise<string>((resolve, reject) => {
-      this.pendingSynth.set(requestId, { resolve, reject });
+      let settled = false;
+      let timer: number | null = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          window.clearTimeout(timer);
+          timer = null;
+        }
+        this.pendingSynth.delete(requestId);
+      };
+
+      if (timeoutMs > 0 && typeof window !== 'undefined') {
+        timer = window.setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error(`Local voice timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      }
+
+      this.pendingSynth.set(requestId, {
+        resolve: (url) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve(url);
+        },
+        reject: (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(err);
+        },
+      });
+
       worker.postMessage({
         type: 'synthesize',
         requestId,
         text,
         voice,
-        speed: voice === 'bm_george' ? 0.92 : voice === 'am_adam' || voice === 'af_heart' ? 0.95 : 0.93,
+        speed:
+          voice === 'bm_george'
+            ? 0.92
+            : voice === 'am_adam' || voice === 'af_heart'
+            ? 0.95
+            : 0.93,
       });
     });
   }
@@ -585,6 +678,10 @@ class NarrationManager {
     if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') {
       return false;
     }
+    // If neural TTS already timed out and isn't cached/ready yet, skip straight to browser speech in 0ms
+    if (this.localInitTimedOut && !this.localModelReady) {
+      return false;
+    }
     const synthChunks = splitIntoSynthesisChunks(text);
     if (synthChunks.length === 0) return false;
 
@@ -597,13 +694,15 @@ class NarrationManager {
       progress: 0,
       activeSubtitle: synthChunks[0],
       modelProgress: this.localModelReady ? null : 2,
-      modelStatus: this.localModelReady ? '' : 'Preparing unlimited male voice…',
+      modelStatus: this.localModelReady ? '' : 'Preparing voice…',
     });
 
     try {
+      // Enforce a strict 3-second timeout so the UI never hangs on 'Preparing voice…'
       let nextPromise: Promise<string> | null = this.synthesizeLocalChunk(
         synthChunks[0],
-        localVoice
+        localVoice,
+        this.localTtsTimeoutMs
       );
 
       for (let i = 0; i < synthChunks.length; i++) {
@@ -670,8 +769,16 @@ class NarrationManager {
       return true;
     } catch (err) {
       if (token !== this.requestToken) return true;
-      console.warn('Local neural TTS unavailable, trying browser speech:', err);
-      this.emit({ modelProgress: null, modelStatus: '' });
+      console.warn('Local neural TTS unavailable or timed out, falling back to browser speech:', err);
+      if (!this.localModelReady) {
+        this.localInitTimedOut = true;
+      }
+      this.emit({
+        status: 'idle',
+        activeId: null,
+        modelProgress: null,
+        modelStatus: '',
+      });
       return false;
     }
   }
@@ -753,12 +860,17 @@ class NarrationManager {
         }
       };
 
-      utterance.onerror = () => {
+      utterance.onerror = (event) => {
         if (token === this.requestToken) {
+          const cancelled =
+            event?.error === 'canceled' || event?.error === 'interrupted';
           this.emit({
-            status: 'error',
-            error: 'Narration could not play on this device.',
+            status: cancelled ? 'idle' : 'error',
+            activeId: cancelled ? null : id,
+            error: cancelled ? null : 'Narration could not play on this device.',
             activeSubtitle: '',
+            modelProgress: null,
+            modelStatus: '',
           });
         }
       };
@@ -770,11 +882,48 @@ class NarrationManager {
         engine: 'speech',
         progress: 0,
         activeSubtitle: this.activeChunks[0] ?? '',
+        modelProgress: null,
+        modelStatus: '',
       });
+
+      // Chrome / Android fix: ensure speechSynthesis is not silently paused
+      if (window.speechSynthesis.paused) {
+        window.speechSynthesis.resume();
+      }
       window.speechSynthesis.speak(utterance);
       return true;
     } catch {
+      this.emit({
+        status: 'idle',
+        activeId: null,
+        modelProgress: null,
+        modelStatus: '',
+      });
       return false;
+    }
+  }
+
+  /**
+   * Immediately cancels any pending neural load and switches straight to browser speech playback.
+   */
+  public fallbackToBrowserSpeechNow(id: string, text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    this.unlockAudio();
+    this.localInitTimedOut = true;
+    this.stop();
+    const token = ++this.requestToken;
+    this.activeText = trimmed;
+    this.activeChunks = splitIntoSubtitleChunks(trimmed);
+    const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
+    if (!fellBack) {
+      this.emit({
+        status: 'idle',
+        activeId: null,
+        modelProgress: null,
+        modelStatus: '',
+        error: 'Device speech synthesis is unavailable in this browser.',
+      });
     }
   }
 
@@ -791,6 +940,7 @@ class NarrationManager {
       return;
     }
 
+    this.unlockAudio();
     this.stop();
     const token = ++this.requestToken;
     const voice = this.state.voice;
@@ -798,13 +948,19 @@ class NarrationManager {
     this.activeChunks = splitIntoSubtitleChunks(trimmed);
     this.speechFallbackUsed = false;
 
-    // 1. If a Local Unlimited neural male voice is selected, run directly in browser WASM (zero API limits!)
+    // 1. If a Local Unlimited neural voice is selected, try WASM with a 3s timeout, then instant browser speech
     if (isLocalVoice(voice)) {
       const ok = await this.playWithLocalNeural(id, trimmed, voice, token, null);
       if (ok || token !== this.requestToken) return;
       const fellBack = this.playWithWebSpeechFallback(id, trimmed, token);
       if (fellBack) return;
-      this.emit({ status: 'error', error: 'Narration could not play on this device.' });
+      this.emit({
+        status: 'idle',
+        activeId: null,
+        modelProgress: null,
+        modelStatus: '',
+        error: 'Narration could not play on this device.',
+      });
       return;
     }
 
@@ -944,6 +1100,7 @@ class NarrationManager {
 
   public retryStudioVoice(id: string, text: string): Promise<void> {
     this.ttsCooldownUntil = 0;
+    this.localInitTimedOut = false;
     try {
       sessionStorage.removeItem(TTS_COOLDOWN_KEY);
     } catch {

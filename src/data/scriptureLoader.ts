@@ -23,7 +23,7 @@ export interface LoadedChapterScripture {
   source: 'user' | 'external-chunk' | 'builtin' | 'study-outline';
 }
 
-const MAX_CACHE_ENTRIES = 3;
+const MAX_CACHE_ENTRIES = 8;
 const chapterCache = new Map<string, LoadedChapterScripture>();
 
 function remember(key: string, value: LoadedChapterScripture): LoadedChapterScripture {
@@ -48,8 +48,75 @@ export function releaseScriptureCache(): void {
 SceneManager.registerAudioCleanup(() => releaseScriptureCache());
 
 /**
+ * Fetches full public-domain chapter text (World English Bible) on demand from bible-api.com.
+ * Returns null if offline, timed out, or unavailable so the caller can fall back gracefully.
+ */
+async function fetchPublicDomainChapter(
+  bookId: string,
+  chapter: number,
+  globalIndex: number,
+  nkjvRef: string
+): Promise<LoadedChapterScripture | null> {
+  if (typeof fetch !== 'function') return null;
+  const book = getBookById(bookId);
+  const queryRef =
+    book.chapters === 1 ? `${book.name} 1` : `${book.name} ${chapter}`;
+  const url = `https://bible-api.com/${encodeURIComponent(queryRef)}?translation=web`;
+
+  const controller =
+    typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && typeof window !== 'undefined'
+      ? window.setTimeout(() => controller.abort(), 6500)
+      : null;
+
+  try {
+    const res = await fetch(url, {
+      signal: controller?.signal,
+      cache: 'force-cache',
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      reference?: string;
+      text?: string;
+      verses?: { verse: number; text: string }[];
+    };
+
+    let formatted = '';
+    if (Array.isArray(data.verses) && data.verses.length > 0) {
+      formatted = data.verses
+        .map((v) => `${v.verse} ${v.text.replace(/\s+/g, ' ').trim()}`)
+        .join('\n');
+    } else if (typeof data.text === 'string' && data.text.trim().length > 0) {
+      formatted = data.text.trim();
+    }
+
+    if (!formatted) return null;
+
+    const verseCount = Array.isArray(data.verses) ? data.verses.length : 0;
+    const refLabel =
+      data.reference ||
+      (verseCount > 0 ? `${book.name} ${chapter}:1–${verseCount}` : nkjvRef);
+
+    return {
+      globalIndex,
+      nkjvRef: `${refLabel} (WEB)`,
+      label: `${book.name} ${chapter} · World English Bible`,
+      text: formatted,
+      source: 'external-chunk',
+    };
+  } catch {
+    return null;
+  } finally {
+    if (timer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(timer);
+    }
+  }
+}
+
+/**
  * Generates a reverent, structured chapter reading passage for any chapter
- * when a licensed verbatim NKJV JSON chunk or user-pasted text is not yet present.
+ * when a licensed verbatim NKJV JSON chunk, online verse fetch, or user-pasted text is unavailable.
  */
 export function buildFallbackChapterPassage(bookId: string, chapter: number): LoadedChapterScripture {
   const book = getBookById(bookId);
@@ -64,7 +131,7 @@ export function buildFallbackChapterPassage(bookId: string, chapter: number): Lo
     `3 Chapter focus: ${study.objectives[0] ?? `Explore the story and teaching of ${book.name} Chapter ${chapter}.`}`,
     `4 Reflection: ${study.objectives[1] ?? `Consider how God speaks and guides faithfully in ${book.name}.`}`,
     `5 Readiness: Complete all six story stations in this chapter world, then pass the quiz to unlock the next chapter of Scripture.`,
-    `6 (To read verbatim licensed NKJV verses here, tap “Edit Text” to paste your copy or add JSON chunks under /scripture/${bookId}/${chapter}.json.)`,
+    `6 (To read verbatim licensed NKJV verses here offline, tap “Edit Text” to paste your copy or add JSON chunks under /scripture/${bookId}/${chapter}.json.)`,
   ].join('\n');
 
   return {
@@ -139,8 +206,19 @@ export async function loadChapterScripture(
         }
       }
     } catch {
-      // No external chunk available; fall back gracefully
+      // No local external chunk available; try public-domain API next
     }
+  }
+
+  // Live public-domain full chapter verses for all 66 books / 1,189 chapters
+  const remote = await fetchPublicDomainChapter(
+    bookId,
+    chapter,
+    globalIndex,
+    study.nkjvRef
+  );
+  if (remote) {
+    return remember(cacheKey, remote);
   }
 
   return remember(cacheKey, buildFallbackChapterPassage(bookId, chapter));

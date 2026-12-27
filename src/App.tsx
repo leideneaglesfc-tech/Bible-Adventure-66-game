@@ -328,7 +328,11 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handleSelectChapter = (bookId: string, chapter: number) => {
+  const handleSelectChapter = (
+    bookId: string,
+    chapter: number,
+    mode: 'read' | 'play' = 'read'
+  ) => {
     soundEngine.playClick();
     SceneManager.releaseAllMedia();
     const globalIndex = getGlobalChapterIndex(bookId, chapter);
@@ -341,8 +345,9 @@ export default function App() {
       lastVisitedChapter: chapter,
       lastActiveAt: new Date().toISOString(),
     }));
-    // Every unlocked chapter across all 66 books launches the unified GenesisChapterEngine 3D world
-    if (unlocked) {
+    // Clicking any chapter in the Books section opens it directly for reading;
+    // TaskCompleteScreen passes mode='play' to continue smoothly in the 3D world.
+    if (mode === 'play' && unlocked) {
       setScreen('playing');
     } else {
       setScreen('story_preview');
@@ -728,10 +733,12 @@ export default function App() {
           newlyUnlockedBadges={lastUnlockedBadges}
           onNextChapter={() => {
             if (nextCoord) {
-              handleSelectChapter(nextCoord.bookId, nextCoord.chapter);
+              handleSelectChapter(nextCoord.bookId, nextCoord.chapter, 'play');
             }
           }}
-          onReplay={() => handleSelectChapter(completedCoord.bookId, completedCoord.chapter)}
+          onReplay={() =>
+            handleSelectChapter(completedCoord.bookId, completedCoord.chapter, 'play')
+          }
           onOpenChapters={() => handleNavigate('chapters')}
         />
       )}

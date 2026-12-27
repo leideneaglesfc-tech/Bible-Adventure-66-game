@@ -150,14 +150,14 @@ export function BookSelector({
                       Book {book.order} · {book.division}
                     </span>
                     {!isBookUnlocked ? (
-                      <span className="inline-flex items-center gap-1 text-[#8f897d]">
-                        <Lock className="h-3 w-3" aria-hidden="true" />
-                        <span>Locked</span>
+                      <span className="inline-flex items-center gap-1 text-[#d4a853]/85">
+                        <Lock className="h-3 w-3 text-[#8f897d]" aria-hidden="true" />
+                        <span>Read Chapters</span>
                       </span>
                     ) : book.hasPlayable3D ? (
-                      <span className="text-[#d4a853]">3D Demo</span>
+                      <span className="text-[#d4a853]">Read · 3D</span>
                     ) : (
-                      <span className="text-[#8cb373]">Unlocked</span>
+                      <span className="text-[#8cb373]">Read · Unlocked</span>
                     )}
                   </div>
 

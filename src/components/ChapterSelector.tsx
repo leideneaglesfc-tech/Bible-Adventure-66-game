@@ -49,6 +49,13 @@ export function ChapterSelector({
             {book.name}
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-[#b5ae9e]">{book.summary}</p>
+          <button
+            type="button"
+            onClick={() => onSelectChapter(book.id, 1)}
+            className="mt-4 inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#d4a853] px-4 py-2 text-xs font-semibold text-[#0e1117] hover:bg-[#e2bc6f]"
+          >
+            <span>Read {book.name} Chapter 1</span>
+          </button>
         </div>
 
         {/* Quick Book Jump */}
@@ -81,15 +88,15 @@ export function ChapterSelector({
       <div className="mt-5 flex flex-wrap items-center gap-5 text-xs text-[#b5ae9e]">
         <span className="inline-flex items-center gap-1.5">
           <CheckCircle2 className="h-3.5 w-3.5 text-[#8cb373]" aria-hidden="true" />
-          <span>Completed</span>
+          <span>Completed · Read</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Play className="h-3.5 w-3.5 text-[#d4a853]" aria-hidden="true" />
-          <span>Unlocked</span>
+          <span>Readable + 3D World</span>
         </span>
         <span className="inline-flex items-center gap-1.5">
           <Lock className="h-3.5 w-3.5 text-[#787266]" aria-hidden="true" />
-          <span>Locked (complete previous chapter to unlock)</span>
+          <span>Readable (complete previous chapter to unlock 3D)</span>
         </span>
       </div>
 
@@ -105,15 +112,15 @@ export function ChapterSelector({
               key={ch}
               type="button"
               onClick={() => onSelectChapter(book.id, ch)}
-              aria-label={`${book.name} Chapter ${ch}${
-                completed ? ', completed' : unlocked ? ', unlocked' : ', locked'
+              aria-label={`Read ${book.name} Chapter ${ch}${
+                completed ? ', completed' : unlocked ? ', 3D unlocked' : ', 3D locked'
               }`}
               className={`group flex min-h-[76px] cursor-pointer flex-col items-center justify-center rounded-lg border p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a853] ${
                 completed
                   ? 'border-[#6c8c58]/70 bg-[#1a241b] text-[#f5f0e6] hover:border-[#8cb373]'
                   : unlocked
                   ? 'border-[#d4a853]/65 bg-[#1b1a14] text-[#f5f0e6] hover:bg-[#242117]'
-                  : 'border-[#f5f0e6]/10 bg-[#12161f] text-[#8f897d] hover:border-[#f5f0e6]/25'
+                  : 'border-[#f5f0e6]/15 bg-[#141822] text-[#d9d2c4] hover:border-[#d4a853]/55'
               }`}
             >
               <span className="text-base font-semibold tabular-nums">{ch}</span>
@@ -121,17 +128,17 @@ export function ChapterSelector({
                 {completed ? (
                   <>
                     <CheckCircle2 className="h-3 w-3 text-[#8cb373]" aria-hidden="true" />
-                    <span className="text-[#a8c991]">Done</span>
+                    <span className="text-[#a8c991]">Read</span>
                   </>
                 ) : unlocked ? (
                   <>
                     <Play className="h-3 w-3 text-[#d4a853]" aria-hidden="true" />
-                    <span className="text-[#d4a853]">3D</span>
+                    <span className="text-[#d4a853]">Read · 3D</span>
                   </>
                 ) : (
                   <>
-                    <Lock className="h-3 w-3 text-[#787266]" aria-hidden="true" />
-                    <span>Locked</span>
+                    <Lock className="h-2.5 w-2.5 text-[#8f897d]" aria-hidden="true" />
+                    <span className="text-[#b5ae9e]">Read</span>
                   </>
                 )}
               </span>

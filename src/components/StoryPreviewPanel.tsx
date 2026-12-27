@@ -11,6 +11,7 @@ import { LoadedChapterScripture, loadChapterScripture } from '../data/scriptureL
 import { PlayerProfile } from '../types/game';
 import { CustomChapterText, isChapterCompleted, isChapterUnlocked } from '../utils/storage';
 import { ChapterTextEditor } from './ChapterTextEditor';
+import { narratorVoice } from '../services/narratorVoice';
 
 interface StoryPreviewPanelProps {
   profile: PlayerProfile;
@@ -43,14 +44,23 @@ export function StoryPreviewPanel({
   const completed = isChapterCompleted(profile, globalIndex);
   const study = getChapterStudyContent(bookId, chapter);
   const [loadedScripture, setLoadedScripture] = useState<LoadedChapterScripture | null>(null);
+  const [loadingScripture, setLoadingScripture] = useState<boolean>(false);
 
   useEffect(() => {
     let cancelled = false;
-    loadChapterScripture(bookId, chapter).then((entry) => {
-      if (!cancelled) setLoadedScripture(entry);
-    });
+    narratorVoice.stop();
+    setLoadedScripture(null);
+    setLoadingScripture(true);
+    loadChapterScripture(bookId, chapter)
+      .then((entry) => {
+        if (!cancelled) setLoadedScripture(entry);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingScripture(false);
+      });
     return () => {
       cancelled = true;
+      narratorVoice.stop();
     };
   }, [bookId, chapter]);
 
@@ -76,7 +86,19 @@ export function StoryPreviewPanel({
           <span>Back to {book.name} Chapters</span>
         </button>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <select
+            aria-label={`Jump to chapter in ${book.name}`}
+            value={chapter}
+            onChange={(e) => onSelectChapter(bookId, Number(e.target.value))}
+            className="rounded-md border border-[#f5f0e6]/15 bg-[#151a24] px-2.5 py-1.5 text-xs text-[#f5f0e6] focus:border-[#d4a853] focus:outline-none"
+          >
+            {Array.from({ length: book.chapters }, (_, i) => i + 1).map((ch) => (
+              <option key={ch} value={ch}>
+                Ch. {ch}
+              </option>
+            ))}
+          </select>
           {prevCoord && (
             <button
               type="button"
@@ -118,12 +140,18 @@ export function StoryPreviewPanel({
           </p>
         </div>
 
-        <ChapterTextEditor
-          nkjvRef={study.nkjvRef}
-          savedEntry={displayedEntry}
-          onSave={(text, label) => onSaveChapterText(globalIndex, text, label)}
-          onClear={() => onClearChapterText(globalIndex)}
-        />
+        {loadingScripture && !displayedEntry ? (
+          <div className="rounded-xl border border-[#f5f0e6]/12 bg-[#0e1117] px-5 py-10 text-center text-xs text-[#b5ae9e]">
+            Loading {book.name} Chapter {chapter} Scripture…
+          </div>
+        ) : (
+          <ChapterTextEditor
+            nkjvRef={loadedScripture?.nkjvRef || study.nkjvRef}
+            savedEntry={displayedEntry}
+            onSave={(text, label) => onSaveChapterText(globalIndex, text, label)}
+            onClear={() => onClearChapterText(globalIndex)}
+          />
+        )}
 
         <div className="border-t border-[#f5f0e6]/10 pt-6">
           <h2 className="text-xs font-semibold tracking-wide text-[#d4a853]">
@@ -145,9 +173,9 @@ export function StoryPreviewPanel({
           <div className="flex items-start gap-3 rounded-lg border border-[#f5f0e6]/15 bg-[#0e1117] p-4">
             <Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#b5ae9e]" aria-hidden="true" />
             <div className="text-xs leading-relaxed text-[#b5ae9e]">
-              <p className="font-semibold text-[#f5f0e6]">Chapter Locked</p>
+              <p className="font-semibold text-[#f5f0e6]">Reading Unlocked · 3D World Locked</p>
               <p className="mt-1">
-                Complete chapter #{(globalIndex - 1).toLocaleString()} to display TASK COMPLETE and automatically unlock {book.name} Chapter {chapter}. You can still read or add chapter text above while preparing.
+                Every chapter across all 66 books is open to read and listen to anytime. Complete chapter #{(globalIndex - 1).toLocaleString()} to unlock the interactive 3D world and quiz for {book.name} Chapter {chapter}.
               </p>
             </div>
           </div>
