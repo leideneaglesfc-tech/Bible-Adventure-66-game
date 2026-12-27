@@ -209,6 +209,39 @@ async function createServer() {
     }
   });
 
+  const escapeHtmlAttr = (val: string): string =>
+    val
+      .replace(/&/g, '&amp;')
+      .replace(/"/g, '&quot;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
+  const resolveRequestOrigin = (req: express.Request): string => {
+    const envUrl = process.env.APP_URL?.trim();
+    if (envUrl && /^https?:\/\//i.test(envUrl)) {
+      return envUrl.replace(/\/+$/, '');
+    }
+    const rawProto = (req.get('x-forwarded-proto') || req.protocol || 'https').split(',')[0].trim();
+    const proto = rawProto === 'http' ? 'http' : 'https';
+    const rawHost = (req.get('x-forwarded-host') || req.get('host') || 'localhost:3000').split(',')[0].trim();
+    const host = /^[a-zA-Z0-9.-]+(:\d{1,5})?$/.test(rawHost) ? rawHost : 'localhost:3000';
+    return `${proto}://${host}`;
+  };
+
+  const injectAbsoluteLinkIcons = (html: string, origin: string, reqPath: string): string => {
+    const safeOrigin = origin.replace(/\/+$/, '');
+    const cleanPath = reqPath.startsWith('/') ? reqPath : `/${reqPath}`;
+    const pageUrl = escapeHtmlAttr(`${safeOrigin}${cleanPath}`);
+    const absoluteIconUrl = escapeHtmlAttr(`${safeOrigin}/og-icon.jpg`);
+    const metaTags =
+      `    <link rel="canonical" href="${pageUrl}" />\n` +
+      `    <meta property="og:url" content="${pageUrl}" />\n`;
+    return html
+      .replace(/content="\/og-icon\.jpg"/g, `content="${absoluteIconUrl}"`)
+      .replace(/"image": "\/og-icon\.jpg"/g, `"image": "${absoluteIconUrl}"`)
+      .replace('</head>', `${metaTags}  </head>`);
+  };
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
@@ -216,14 +249,46 @@ async function createServer() {
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.get('*', async (req, res, next) => {
+      const accept = req.headers.accept || '';
+      const isHtmlRequest =
+        accept.includes('text/html') &&
+        !req.path.startsWith('/api/') &&
+        !req.path.startsWith('/@') &&
+        !req.path.startsWith('/src/') &&
+        !req.path.startsWith('/node_modules/') &&
+        !path.extname(req.path);
+      if (!isHtmlRequest) {
+        return next();
+      }
+      try {
+        const indexPath = path.resolve(__dirname, 'index.html');
+        const template = fs.readFileSync(indexPath, 'utf-8');
+        const transformed = await vite.transformIndexHtml(req.originalUrl, template);
+        const withIcons = injectAbsoluteLinkIcons(
+          transformed,
+          resolveRequestOrigin(req),
+          req.path
+        );
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(withIcons);
+      } catch (err) {
+        next(err);
+      }
+    });
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', (req, res) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
-        res.sendFile(indexFile);
+        const html = fs.readFileSync(indexFile, 'utf-8');
+        const withIcons = injectAbsoluteLinkIcons(
+          html,
+          resolveRequestOrigin(req),
+          req.path
+        );
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(withIcons);
       } else {
         res.status(404).send('Build output not found.');
       }

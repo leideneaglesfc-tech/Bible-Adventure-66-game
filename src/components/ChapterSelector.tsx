@@ -7,6 +7,7 @@ import {
 } from '../data/bibleCatalog';
 import { PlayerProfile } from '../types/game';
 import { isChapterCompleted, isChapterUnlocked } from '../utils/storage';
+import { OfflineMaleVoiceCard } from './OfflineMaleVoiceCard';
 
 interface ChapterSelectorProps {
   profile: PlayerProfile;
@@ -82,6 +83,11 @@ export function ChapterSelector({
             </optgroup>
           </select>
         </label>
+      </div>
+
+      {/* Offline Unlimited Male Voice Pack */}
+      <div className="mt-6">
+        <OfflineMaleVoiceCard compact />
       </div>
 
       {/* Legend */}

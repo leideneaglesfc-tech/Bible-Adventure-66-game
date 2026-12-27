@@ -7,6 +7,7 @@ import {
   getDivisionsForTestament,
 } from '../data/bibleCatalog';
 import { BookDivision, PlayerProfile, Testament } from '../types/game';
+import { OfflineMaleVoiceCard } from './OfflineMaleVoiceCard';
 
 interface BookSelectorProps {
   profile: PlayerProfile;
@@ -86,6 +87,11 @@ export function BookSelector({
             New Testament (27)
           </button>
         </div>
+      </div>
+
+      {/* Offline Downloadable Unlimited Male Audio Voices (Kokoro-82M) */}
+      <div className="mt-6">
+        <OfflineMaleVoiceCard />
       </div>
 
       {/* Filters & Search */}

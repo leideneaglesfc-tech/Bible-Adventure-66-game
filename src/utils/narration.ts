@@ -161,7 +161,7 @@ function writeAscii(view: DataView, offset: number, str: string): void {
   }
 }
 
-function float32ToWavBlobUrl(samples: Float32Array, sampleRate = 24000): string {
+function pcmSamplesToWavBlob(samples: Float32Array, sampleRate = 24000): Blob {
   const len = samples.length;
   const buffer = new ArrayBuffer(44 + len * 2);
   const view = new DataView(buffer);
@@ -186,7 +186,11 @@ function float32ToWavBlobUrl(samples: Float32Array, sampleRate = 24000): string 
     view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
   }
 
-  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+  return new Blob([buffer], { type: 'audio/wav' });
+}
+
+function float32ToWavBlobUrl(samples: Float32Array, sampleRate = 24000): string {
+  return URL.createObjectURL(pcmSamplesToWavBlob(samples, sampleRate));
 }
 
 function cleanSpeakableText(rawText: string): string {
@@ -255,6 +259,11 @@ interface PendingSynth {
   reject: (err: Error) => void;
 }
 
+interface PendingRawSynth {
+  resolve: (data: { samples: Float32Array; samplingRate: number }) => void;
+  reject: (err: Error) => void;
+}
+
 class NarrationManager {
   private audio: HTMLAudioElement | null = null;
   private cache = new Map<string, string>();
@@ -269,12 +278,14 @@ class NarrationManager {
   private worker: Worker | null = null;
   private workerRequestSeq = 1;
   private pendingSynth = new Map<number, PendingSynth>();
+  private pendingRawSynth = new Map<number, PendingRawSynth>();
   private preloadWaiters: { resolve: (ok: boolean) => void }[] = [];
   private localModelReady = loadLocalModelCached();
   private preloadInFlight = false;
   private localInitTimedOut = false;
   private audioUnlocked = false;
   private readonly localTtsTimeoutMs = 3000;
+  private readonly localReadySynthTimeoutMs = 25000;
 
   private state: NarrationState = {
     status: 'idle',
@@ -379,6 +390,15 @@ class NarrationManager {
       }
 
       if (data.type === 'audio' && typeof data.requestId === 'number' && data.samples) {
+        const rawPending = this.pendingRawSynth.get(data.requestId);
+        if (rawPending) {
+          this.pendingRawSynth.delete(data.requestId);
+          rawPending.resolve({
+            samples: data.samples,
+            samplingRate: data.samplingRate || 24000,
+          });
+          return;
+        }
         const pending = this.pendingSynth.get(data.requestId);
         if (pending) {
           this.pendingSynth.delete(data.requestId);
@@ -390,6 +410,12 @@ class NarrationManager {
 
       if (data.type === 'error') {
         if (typeof data.requestId === 'number' && data.requestId > 0) {
+          const rawPending = this.pendingRawSynth.get(data.requestId);
+          if (rawPending) {
+            this.pendingRawSynth.delete(data.requestId);
+            rawPending.reject(new Error(data.error || 'Local voice synthesis failed.'));
+            return;
+          }
           const pending = this.pendingSynth.get(data.requestId);
           if (pending) {
             this.pendingSynth.delete(data.requestId);
@@ -406,6 +432,8 @@ class NarrationManager {
           });
           this.pendingSynth.forEach((p) => p.reject(new Error(errMsg)));
           this.pendingSynth.clear();
+          this.pendingRawSynth.forEach((p) => p.reject(new Error(errMsg)));
+          this.pendingRawSynth.clear();
           const waiters = this.preloadWaiters.splice(0);
           waiters.forEach((w) => w.resolve(false));
         }
@@ -418,6 +446,8 @@ class NarrationManager {
       this.emit({ modelProgress: null, modelStatus: '', modelError: errMsg });
       this.pendingSynth.forEach((p) => p.reject(new Error(errMsg)));
       this.pendingSynth.clear();
+      this.pendingRawSynth.forEach((p) => p.reject(new Error(errMsg)));
+      this.pendingRawSynth.clear();
       const waiters = this.preloadWaiters.splice(0);
       waiters.forEach((w) => w.resolve(false));
     };
@@ -445,6 +475,7 @@ class NarrationManager {
       saveLocalModelCached(false);
       this.emit({ localModelReady: false });
     }
+    this.localInitTimedOut = false;
     const worker = this.ensureWorker();
     return new Promise<boolean>((resolve) => {
       this.preloadWaiters.push({ resolve });
@@ -452,11 +483,110 @@ class NarrationManager {
       this.preloadInFlight = true;
       this.emit({
         modelProgress: 2,
-        modelStatus: 'Starting Kokoro-82M voice download…',
+        modelStatus: 'Starting Kokoro-82M offline voice download…',
         modelError: null,
       });
       worker.postMessage({ type: 'preload' });
     });
+  }
+
+  /**
+   * Synthesizes an entire readable chapter offline using Kokoro-82M (unlimited, zero API quota)
+   * and triggers a local `.wav` file download so users can listen anywhere offline.
+   */
+  public async exportChapterWav(
+    text: string,
+    fileLabel: string,
+    onProgress?: (pct: number, statusText: string) => void
+  ): Promise<boolean> {
+    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') {
+      throw new Error('Offline audio export requires WebAssembly support in your browser.');
+    }
+    const chunks = splitIntoSynthesisChunks(text, 220);
+    if (chunks.length === 0) {
+      throw new Error('No readable chapter text available to export.');
+    }
+
+    const ready = await this.preloadLocalVoices();
+    if (!ready) {
+      throw new Error('Download the offline Kokoro-82M voice pack first to save chapter audio.');
+    }
+
+    const activeVoice = this.state.voice;
+    const localVoice: LocalVoiceId = isLocalVoice(activeVoice)
+      ? activeVoice
+      : mapCloudVoiceToLocal(activeVoice);
+    const speed =
+      localVoice === 'bm_george'
+        ? 0.92
+        : localVoice === 'am_adam' || localVoice === 'af_heart'
+        ? 0.95
+        : 0.93;
+
+    const worker = this.ensureWorker();
+    const parts: Float32Array[] = [];
+    let sampleRate = 24000;
+
+    for (let i = 0; i < chunks.length; i++) {
+      onProgress?.(
+        Math.round((i / chunks.length) * 92),
+        `Rendering part ${i + 1} of ${chunks.length}…`
+      );
+      const requestId = ++this.workerRequestSeq;
+      const result = await new Promise<{ samples: Float32Array; samplingRate: number }>(
+        (resolve, reject) => {
+          this.pendingRawSynth.set(requestId, { resolve, reject });
+          worker.postMessage({
+            type: 'synthesize',
+            requestId,
+            text: chunks[i],
+            voice: localVoice,
+            speed,
+          });
+        }
+      );
+      sampleRate = result.samplingRate || 24000;
+      parts.push(result.samples);
+    }
+
+    onProgress?.(96, 'Saving offline WAV audio…');
+    const pauseSamples = Math.round(sampleRate * 0.24);
+    const totalLength =
+      parts.reduce((sum, p) => sum + p.length, 0) +
+      Math.max(0, parts.length - 1) * pauseSamples;
+    const merged = new Float32Array(totalLength);
+    let cursor = 0;
+    parts.forEach((p, idx) => {
+      merged.set(p, cursor);
+      cursor += p.length;
+      if (idx < parts.length - 1) {
+        cursor += pauseSamples;
+      }
+    });
+
+    const blob = pcmSamplesToWavBlob(merged, sampleRate);
+    const url = URL.createObjectURL(blob);
+    const safeName = `${fileLabel}-${localVoice}`
+      .replace(/[^a-z0-9-_]+/gi, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '');
+
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `${safeName || 'bible-chapter'}.wav`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => {
+      try {
+        URL.revokeObjectURL(url);
+      } catch {
+        // ignore revoke errors
+      }
+    }, 5000);
+
+    onProgress?.(100, 'Downloaded');
+    return true;
   }
 
   /**
@@ -698,11 +828,15 @@ class NarrationManager {
     });
 
     try {
-      // Enforce a strict 3-second timeout so the UI never hangs on 'Preparing voice…'
+      // Use a strict 3-second timeout when model isn't downloaded yet so Play never hangs;
+      // once downloaded offline, give WASM plenty of headroom to synthesize full passages.
+      const firstChunkTimeout = this.localModelReady
+        ? this.localReadySynthTimeoutMs
+        : this.localTtsTimeoutMs;
       let nextPromise: Promise<string> | null = this.synthesizeLocalChunk(
         synthChunks[0],
         localVoice,
-        this.localTtsTimeoutMs
+        firstChunkTimeout
       );
 
       for (let i = 0; i < synthChunks.length; i++) {

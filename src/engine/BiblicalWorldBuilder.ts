@@ -9,8 +9,45 @@ export type BiblicalEra =
   | 'gospels'       // Matthew – Acts (Galilean stone villages, Synagogue pillars, Sea of Galilee)
   | 'revelation';   // Romans – Revelation (Radiant jasper walls, golden streets, crystal river)
 
+export interface BiblicalCollider {
+  x: number;
+  z: number;
+  radius: number;
+}
+
+export interface BiblicalTreePlacement {
+  x: number;
+  y: number;
+  z: number;
+  s: number;
+  rot: number;
+}
+
+export interface BiblicalWorldOptions {
+  customGroundHeightAt?: (x: number, z: number) => number;
+  terrainBiome?: string;
+  waterLevel?: number;
+  terrainStartHex?: number;
+  terrainEndHex?: number;
+  shoreHex?: number;
+  startBarren?: boolean;
+  initialFoliageGrowth?: number;
+  excludeZones?: { x: number; z: number; radius: number }[];
+  seed?: number;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  maxAnisotropy?: number;
+}
+
 export interface WorldBuildResult {
   group: THREE.Group;
+  root: THREE.Group;
+  treePositions: BiblicalTreePlacement[];
+  treeColliders: BiblicalCollider[];
+  rockColliders: BiblicalCollider[];
+  setFoliageGrowth: (t: number) => void;
+  setTerrainMix: (mix: number) => void;
+  setTreesVisible: (visible: boolean) => void;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -91,7 +128,8 @@ export function getEraFromBook(bookNumber: number, chapter = 1): BiblicalEra {
 
 export function buildBiblicalWorld(
   era: BiblicalEra,
-  isPCMode: boolean
+  isPCMode: boolean,
+  options: BiblicalWorldOptions = {}
 ): WorldBuildResult {
   const group = new THREE.Group();
   const textures: THREE.Texture[] = [];
@@ -124,14 +162,18 @@ export function buildBiblicalWorld(
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const z = pos.getZ(i);
-    const distFromCenter = Math.hypot(x, z);
-    // Keep central beacon walkway flat while creating rolling hills/dunes around edges
-    const edgeFactor = Math.max(0, (distFromCenter - 14) / 30);
-    const hillHeight =
-      (Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.2 +
-        Math.sin(x * 0.18 + z * 0.14) * 1.1) *
-      edgeFactor;
-    pos.setY(i, hillHeight);
+    if (options.customGroundHeightAt) {
+      pos.setY(i, options.customGroundHeightAt(x, z));
+    } else {
+      const distFromCenter = Math.hypot(x, z);
+      // Keep central beacon walkway flat while creating rolling hills/dunes around edges
+      const edgeFactor = Math.max(0, (distFromCenter - 14) / 30);
+      const hillHeight =
+        (Math.sin(x * 0.08) * Math.cos(z * 0.08) * 3.2 +
+          Math.sin(x * 0.18 + z * 0.14) * 1.1) *
+        edgeFactor;
+      pos.setY(i, hillHeight);
+    }
   }
   terrainGeo.computeVertexNormals();
 
@@ -168,7 +210,14 @@ export function buildBiblicalWorld(
     roughness: 0.75,
   });
 
-  const createRealisticTree = (x: number, z: number, scale = 1) => {
+  const treesGroup = new THREE.Group();
+  group.add(treesGroup);
+  const treeMeshes: { mesh: THREE.Group; baseScale: number }[] = [];
+  const treePositions: BiblicalTreePlacement[] = [];
+  const treeColliders: BiblicalCollider[] = [];
+  const rockColliders: BiblicalCollider[] = [];
+
+  const createRealisticTree = (x: number, z: number, scale = 1, rot = 0) => {
     const tree = new THREE.Group();
     const trunk = new THREE.Mesh(
       new THREE.CylinderGeometry(0.18 * scale, 0.34 * scale, 2.8 * scale, isPCMode ? 12 : 7),
@@ -196,8 +245,13 @@ export function buildBiblicalWorld(
       tree.add(crown);
     });
 
-    tree.position.set(x, 0, z);
-    group.add(tree);
+    const ty = options.customGroundHeightAt ? options.customGroundHeightAt(x, z) - 0.1 : 0;
+    tree.position.set(x, ty, z);
+    tree.rotation.y = rot;
+    treesGroup.add(tree);
+    treeMeshes.push({ mesh: tree, baseScale: 1 });
+    treePositions.push({ x, y: ty, z, s: scale, rot });
+    treeColliders.push({ x, z, radius: 0.42 * scale });
   };
 
   // 5. Ancient Biblical City & Temple Architecture Builder
@@ -251,13 +305,49 @@ export function buildBiblicalWorld(
   const treeCount = isPCMode ? 24 : 10;
   for (let i = 0; i < treeCount; i++) {
     const angle = (i / treeCount) * Math.PI * 2;
-    const radius = 14 + (i % 4) * 7;
-    createRealisticTree(Math.cos(angle) * radius, Math.sin(angle) * radius, 0.9 + (i % 3) * 0.25);
+    const radius = 14 + (i % 4) * 5;
+    const tx = Math.cos(angle) * radius;
+    const tz = Math.sin(angle) * radius;
+    const blocked = options.excludeZones?.some(
+      (z) => Math.hypot(tx - z.x, tz - z.z) < z.radius
+    );
+    if (blocked) continue;
+    createRealisticTree(tx, tz, 0.9 + (i % 3) * 0.25, angle * 1.3);
   }
 
   if (era === 'kingdom' || era === 'prophets' || era === 'gospels' || era === 'revelation') {
     buildAncientCityCompound(0, -24);
   }
+
+  const startColor =
+    options.terrainStartHex !== undefined ? new THREE.Color(options.terrainStartHex) : null;
+  const endColor =
+    options.terrainEndHex !== undefined ? new THREE.Color(options.terrainEndHex) : null;
+  const baseMatTint = new THREE.Color(0xffffff);
+  if (options.startBarren && startColor) {
+    terrainMat.color.copy(startColor);
+  }
+
+  const setFoliageGrowth = (t: number) => {
+    const s = Math.max(0.001, Math.min(1, t));
+    treeMeshes.forEach((item) => {
+      item.mesh.scale.setScalar(item.baseScale * s);
+    });
+  };
+
+  if (options.initialFoliageGrowth !== undefined) {
+    setFoliageGrowth(options.initialFoliageGrowth);
+  }
+
+  const setTerrainMix = (mix: number) => {
+    if (!startColor || !endColor) return;
+    const clamped = Math.max(0, Math.min(1, mix));
+    terrainMat.color.copy(startColor).lerp(baseMatTint, clamped);
+  };
+
+  const setTreesVisible = (visible: boolean) => {
+    treesGroup.visible = visible;
+  };
 
   // Subtle animation loop for water shimmer
   const update = (elapsed: number) => {
@@ -278,8 +368,22 @@ export function buildBiblicalWorld(
         }
       }
     });
+    if (group.parent) {
+      group.parent.remove(group);
+    }
   };
 
-  return { group, update, dispose };
+  return {
+    group,
+    root: group,
+    treePositions,
+    treeColliders,
+    rockColliders,
+    setFoliageGrowth,
+    setTerrainMix,
+    setTreesVisible,
+    update,
+    dispose,
+  };
 }
 
