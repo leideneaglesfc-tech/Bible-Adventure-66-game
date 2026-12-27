@@ -1930,6 +1930,11 @@ export function GenesisChapterEngine({
           <span className="text-[#f5f0e6]/20" aria-hidden="true">
             |
           </span>
+          <img
+            src="/icon.png"
+            alt="Bible Adventures 66"
+            className="hidden h-7 w-7 shrink-0 rounded-lg border border-[#d4a853]/45 object-cover sm:block"
+          />
           <div className="min-w-0">
             <p className="font-display truncate text-xs font-semibold text-[#f5f0e6] sm:text-sm">
               {sceneConfig.title}

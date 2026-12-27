@@ -1,5 +1,4 @@
 import { AppScreen } from '../types/game';
-import bibleCrossIcon from '../assets/images/bible_cross_icon_1798302245421.jpg';
 
 interface TopBarProps {
   currentScreen: AppScreen;
@@ -31,10 +30,9 @@ export function TopBar({
           className="font-display group inline-flex cursor-pointer items-center gap-2.5 text-base font-semibold tracking-wider text-[#f5f0e6] whitespace-nowrap shrink-0 transition-colors hover:text-[#d4a853] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d4a853] sm:text-lg"
         >
           <img
-            src={bibleCrossIcon}
+            src="/icon.png"
             alt="Bible Adventures 66 emblem"
-            referrerPolicy="no-referrer"
-            className="h-9 w-9 rounded-lg border border-[#d4a853]/45 object-cover shadow-[0_0_12px_rgba(212,168,83,0.2)] transition-transform group-hover:scale-105"
+            className="h-7 w-7 rounded-lg border border-[#d4a853]/45 object-cover shadow-sm transition-transform group-hover:scale-105"
           />
           <span>Bible Adventures 66</span>
         </button>

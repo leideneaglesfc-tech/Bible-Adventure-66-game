@@ -9,7 +9,6 @@ import {
   TOTAL_CHAPTERS,
 } from '../data/bibleCatalog';
 import { ControlMode, GraphicsQuality, PlayerProfile, Testament } from '../types/game';
-import bibleCrossIcon from '../assets/images/bible_cross_icon_1798302245421.jpg';
 
 const HERO_IMG = '/src/assets/images/menu_hero_creation_1798225936085.jpg';
 const OT_IMG = '/src/assets/images/ot_banner_scroll_1798225935191.jpg';
@@ -68,17 +67,14 @@ export function MainMenu({
 
         <div className="relative z-10 flex min-h-[460px] flex-col justify-end p-6 sm:min-h-[520px] sm:p-10 lg:p-12">
           <div className="max-w-2xl">
-            <div className="mb-4 flex items-center gap-3.5">
-              <img
-                src={bibleCrossIcon}
-                alt="Bible Adventures 66 Bible and golden cross icon"
-                referrerPolicy="no-referrer"
-                className="h-14 w-14 shrink-0 rounded-xl border border-[#d4a853]/60 object-cover shadow-[0_8px_24px_rgba(0,0,0,0.45),0_0_20px_rgba(212,168,83,0.22)] sm:h-16 sm:w-16"
-              />
-              <p className="text-xs font-medium tracking-wide text-[#d4a853] sm:text-sm">
-                {profile.name} · {completedCount.toLocaleString()} / {TOTAL_CHAPTERS.toLocaleString()} chapters completed · {TOTAL_BOOKS} books
-              </p>
-            </div>
+            <img
+              src="/icon.png"
+              alt="Bible Adventures 66 golden Bible icon"
+              className="mb-4 h-24 w-24 rounded-2xl border border-[#d4a853]/55 object-cover shadow-lg"
+            />
+            <p className="mb-2 text-xs font-medium tracking-wide text-[#d4a853] sm:text-sm">
+              {profile.name} · {completedCount.toLocaleString()} / {TOTAL_CHAPTERS.toLocaleString()} chapters completed · {TOTAL_BOOKS} books
+            </p>
             <h1 className="font-display text-balance text-3xl font-semibold leading-tight text-[#f5f0e6] sm:text-5xl lg:text-[3.25rem]">
               Walk Through Every Chapter of Scripture
             </h1>
