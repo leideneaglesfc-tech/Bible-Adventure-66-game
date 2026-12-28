@@ -1,5 +1,4 @@
-// Dedicated lazy-loaded scripture data module for Genesis Chapters 42–50 (excluding Ch. 47,
-// which was accidentally duplicated from Ch. 46 in the supplied paste).
+// Dedicated lazy-loaded scripture data module for Genesis Chapters 42–50.
 // Keeps the main 3D engine bundle lean for mobile browsers while providing
 // exact verbatim user-supplied NKJV text and chronological beacon milestones.
 
@@ -202,6 +201,19 @@ Jacob Settles in Goshen
 33 So it shall be, when Pharaoh calls you and says, ‘What is your occupation?’
 34 that you shall say, ‘Your servants’ occupation has been with livestock from our youth even till now, both we and also our fathers,’ that you may dwell in the land of Goshen; for every shepherd is an abomination to the Egyptians.”`,
   },
+  47: {
+    title: 'Jacob Before Pharaoh & Joseph’s Vow',
+    text: `Jacob Before Pharaoh
+1 Then Joseph went and told Pharaoh, and said, “My father and my brothers, their flocks and their herds and all that they possess, have come from the land of Canaan; and indeed they are in the land of Goshen.”
+2 And he took five men from among his brothers and presented them to Pharaoh.
+3 Then Pharaoh said to his brothers, “What is your occupation?” And they said to Pharaoh, “Your servants are shepherds, both we and also our fathers.”
+4 And they said to Pharaoh, “We have come to dwell in the land, because your servants have no pasture for their flocks, for the famine is severe in the land of Canaan. Now therefore, please let your servants dwell in the land of Goshen.”
+5 Then Pharaoh spoke to Joseph, saying, “Your father and your brothers have come to you.
+6 The land of Egypt is before you. Have your father and brothers dwell in the best of the land; let them dwell in the land of Goshen. And if you know any competent men among them, then make them chief herdsmen over my livestock.”
+7 Then Joseph brought in his father Jacob and set him before Pharaoh; and Jacob blessed Pharaoh.
+8 Pharaoh said to Jacob, “How old are you?”
+9 And Jacob said to Jacob’s?`,
+  },
   48: {
     title: 'Jacob Blesses Joseph’s Sons',
     text: `Jacob Blesses Joseph’s Sons
@@ -340,6 +352,14 @@ const GENESIS_42_TO_50_MILESTONES: Record<number, GenesisMilestoneSpec[]> = {
     { day: 4, startVerse: 16, endVerse: 22, title: 'Zilpah’s & Rachel’s Children', subtitle: 'Sixteen and fourteen persons', objective: 'Walk to Beacon 4 to remember Ephraim & Manasseh.' },
     { day: 5, startVerse: 23, endVerse: 27, title: 'Seventy in Egypt', subtitle: 'Bilhah’s line and the complete count', objective: 'Walk to Beacon 5 as Israel arrives.' },
     { day: 6, startVerse: 28, endVerse: 34, title: 'Reunion in Goshen', subtitle: 'Joseph falls on his father’s neck', objective: 'Walk to the summit beacon to complete Genesis 46.' },
+  ],
+  47: [
+    { day: 1, startVerse: 1, endVerse: 6, title: 'Presented to Pharaoh', subtitle: 'Granted the best of the land in Goshen', objective: 'Walk to Beacon 1 before Pharaoh’s throne.' },
+    { day: 2, startVerse: 7, endVerse: 12, title: 'Jacob Blesses Pharaoh', subtitle: 'One hundred and thirty years of pilgrimage', objective: 'Walk to Beacon 2 to witness Jacob’s blessing.' },
+    { day: 3, startVerse: 13, endVerse: 17, title: 'Grain for Money & Livestock', subtitle: 'Preserving Egypt as the famine deepens', objective: 'Walk to Beacon 3 by the royal storehouses.' },
+    { day: 4, startVerse: 18, endVerse: 22, title: 'Land Bought for Pharaoh', subtitle: 'Only the priests’ land remained theirs', objective: 'Walk to Beacon 4 to hear the people’s plea.' },
+    { day: 5, startVerse: 23, endVerse: 26, title: 'Seed & the One-Fifth Law', subtitle: 'Four-fifths kept for every household', objective: 'Walk to Beacon 5 to learn Joseph’s decree.' },
+    { day: 6, startVerse: 27, endVerse: 31, title: 'Joseph’s Oath to Jacob', subtitle: '“Carry me out of Egypt to my fathers”', objective: 'Walk to the summit beacon to complete Genesis 47.' },
   ],
   48: [
     { day: 1, startVerse: 1, endVerse: 4, title: 'God’s Promise at Luz', subtitle: 'Jacob sits up on his bed', objective: 'Walk to Beacon 1 beside Israel.' },

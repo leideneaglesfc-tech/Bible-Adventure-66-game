@@ -1,4 +1,13 @@
-import type { KokoroTTS } from 'kokoro-js';
+interface KokoroGenerateResult {
+  audio: Float32Array;
+  sampling_rate?: number;
+}
+
+interface KokoroTTSInstance {
+  generate: (text: string, options: { voice: string; speed?: number }) => Promise<KokoroGenerateResult>;
+}
+
+const KOKORO_CDN_URL = 'https://cdn.jsdelivr.net/npm/kokoro-js@1.2.1/dist/kokoro.web.js';
 
 export type LocalMaleVoiceId = 'bm_george' | 'am_michael' | 'am_fenrir' | 'am_adam';
 export type LocalFemaleVoiceId = 'af_heart' | 'af_bella' | 'bf_emma' | 'af_nova';
@@ -26,8 +35,8 @@ type WorkerInMessage = WorkerSynthesizeMessage | WorkerPreloadMessage | WorkerCa
 const MODEL_ID = 'onnx-community/Kokoro-82M-v1.0-ONNX';
 const MALE_VOICE_IDS: LocalMaleVoiceId[] = ['bm_george', 'am_michael', 'am_fenrir', 'am_adam'];
 
-let ttsPromise: Promise<KokoroTTS> | null = null;
-let ttsInstance: KokoroTTS | null = null;
+let ttsPromise: Promise<KokoroTTSInstance> | null = null;
+let ttsInstance: KokoroTTSInstance | null = null;
 let activeCancelId = 0;
 
 function formatMB(bytes: number): string {
@@ -58,13 +67,29 @@ async function precacheMaleVoices(): Promise<void> {
   }
 }
 
-async function ensureModelLoaded(): Promise<KokoroTTS> {
+async function ensureModelLoaded(): Promise<KokoroTTSInstance> {
   if (ttsInstance) return ttsInstance;
   if (ttsPromise) return ttsPromise;
 
   sendProgress(1, 'Connecting to voice server…');
   ttsPromise = (async () => {
-    const { KokoroTTS } = await import('kokoro-js');
+    const { KokoroTTS } = (await import(/* @vite-ignore */ KOKORO_CDN_URL)) as {
+      KokoroTTS: {
+        from_pretrained: (
+          modelId: string,
+          opts: {
+            dtype: string;
+            device: string;
+            progress_callback?: (info: {
+              status?: string;
+              file?: string;
+              loaded?: number;
+              total?: number;
+            }) => void;
+          }
+        ) => Promise<KokoroTTSInstance>;
+      };
+    };
     const fileTotals = new Map<string, { loaded: number; total: number; done: boolean }>();
     let lastEmitAt = 0;
     let lastEmitPct = -1;
