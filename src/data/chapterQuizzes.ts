@@ -1,6 +1,7 @@
 import { BibleBook, BookDivision, QuizQuestion } from '../types/game';
 import { GENESIS_12_TO_30_STUDIES } from './genesis12to30Quizzes';
 import { GENESIS_31_TO_41_STUDIES } from './genesis31to41Quizzes';
+import { GENESIS_42_TO_50_STUDIES } from './genesis42to50Quizzes';
 
 export interface ChapterStudyContent {
   title: string;
@@ -769,6 +770,7 @@ export function getCuratedChapterStudy(
     CURATED_CHAPTER_STUDIES[key] ??
     GENESIS_12_TO_30_STUDIES[key] ??
     GENESIS_31_TO_41_STUDIES[key] ??
+    GENESIS_42_TO_50_STUDIES[key] ??
     null
   );
 }
@@ -779,7 +781,8 @@ export function hasCuratedChapterStudy(bookId: string, chapter: number): boolean
   return Boolean(
     CURATED_CHAPTER_STUDIES[key] ??
       GENESIS_12_TO_30_STUDIES[key] ??
-      GENESIS_31_TO_41_STUDIES[key]
+      GENESIS_31_TO_41_STUDIES[key] ??
+      GENESIS_42_TO_50_STUDIES[key]
   );
 }
 

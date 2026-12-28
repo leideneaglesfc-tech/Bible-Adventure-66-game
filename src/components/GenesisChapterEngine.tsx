@@ -136,6 +136,7 @@ export function GenesisChapterEngine({
   const isGenesis17to23 = bookId === 'genesis' && chapter >= 17 && chapter <= 23;
   const isGenesis24to30 = bookId === 'genesis' && chapter >= 24 && chapter <= 30;
   const isGenesis31to41 = bookId === 'genesis' && chapter >= 31 && chapter <= 41;
+  const isGenesis42to50 = bookId === 'genesis' && chapter >= 42 && chapter <= 50 && chapter !== 47;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [chapterMissions, setChapterMissions] = useState<CreationMission[]>(sceneConfig.missions);
@@ -235,7 +236,7 @@ export function GenesisChapterEngine({
     joystickRef.current = { x: 0, y: 0 };
     setJoystickKnob({ x: 0, y: 0 });
 
-    if (isGenesis2to11 || isGenesis12to16 || isGenesis17to23 || isGenesis24to30 || isGenesis31to41) {
+    if (isGenesis2to11 || isGenesis12to16 || isGenesis17to23 || isGenesis24to30 || isGenesis31to41 || isGenesis42to50) {
       autoWalkTargetRef.current = null;
       const loadMilestones = isGenesis2to11
         ? import('../data/genesis2to11').then((mod) => mod.getGenesis2to11Milestones(chapter))
@@ -245,7 +246,9 @@ export function GenesisChapterEngine({
             ? import('../data/genesis17to23').then((mod) => mod.getGenesis17to23Milestones(chapter))
             : isGenesis24to30
               ? import('../data/genesis24to30').then((mod) => mod.getGenesis24to30Milestones(chapter))
-              : import('../data/genesis31to41').then((mod) => mod.getGenesis31to41Milestones(chapter));
+              : isGenesis31to41
+                ? import('../data/genesis31to41').then((mod) => mod.getGenesis31to41Milestones(chapter))
+                : import('../data/genesis42to50').then((mod) => mod.getGenesis42to50Milestones(chapter));
       loadMilestones
         .then((milestones) => {
           if (cancelled) return;
@@ -287,7 +290,7 @@ export function GenesisChapterEngine({
     return () => {
       cancelled = true;
     };
-  }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, isGenesis24to30, isGenesis31to41, sceneConfig.missions]);
+  }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, isGenesis24to30, isGenesis31to41, isGenesis42to50, sceneConfig.missions]);
 
   // Lazy-load scripture text chunk on demand when reader opens
   useEffect(() => {

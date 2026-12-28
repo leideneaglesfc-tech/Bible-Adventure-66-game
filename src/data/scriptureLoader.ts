@@ -40,6 +40,7 @@ let genesis12to16CacheRelease: (() => void) | null = null;
 let genesis17to23CacheRelease: (() => void) | null = null;
 let genesis24to30CacheRelease: (() => void) | null = null;
 let genesis31to41CacheRelease: (() => void) | null = null;
+let genesis42to50CacheRelease: (() => void) | null = null;
 
 export function releaseScriptureCache(): void {
   chapterCache.clear();
@@ -57,6 +58,9 @@ export function releaseScriptureCache(): void {
   }
   if (genesis31to41CacheRelease) {
     genesis31to41CacheRelease();
+  }
+  if (genesis42to50CacheRelease) {
+    genesis42to50CacheRelease();
   }
 }
 
@@ -252,6 +256,22 @@ export async function loadChapterScripture(
     const mod = await import('./genesis31to41');
     genesis31to41CacheRelease = mod.releaseGenesis31to41Cache;
     const parsed = mod.getGenesis31to41Chapter(chapter);
+    if (parsed) {
+      return remember(cacheKey, {
+        globalIndex,
+        nkjvRef: `Genesis ${chapter}:1–${parsed.verses.length} (NKJV)`,
+        label: `Genesis ${chapter} · ${parsed.title}`,
+        text: parsed.rawText,
+        source: 'builtin',
+      });
+    }
+  }
+
+  // Lazy-loaded Genesis Chapters 42–50 dedicated module (Ch. 42–46 & 48–50 verbatim NKJV text; Ch. 47 falls through)
+  if (bookId === 'genesis' && chapter >= 42 && chapter <= 50 && chapter !== 47) {
+    const mod = await import('./genesis42to50');
+    genesis42to50CacheRelease = mod.releaseGenesis42to50Cache;
+    const parsed = mod.getGenesis42to50Chapter(chapter);
     if (parsed) {
       return remember(cacheKey, {
         globalIndex,
