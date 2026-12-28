@@ -42,6 +42,12 @@ export interface TerrainTextureSet {
   dispose: () => void;
 }
 
+export interface PairedPBRTextures {
+  map: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
+  dispose: () => void;
+}
+
 /**
  * Generates paired procedural albedo + linear bump maps tailored to each chapter biome.
  * Zero external assets — 100% CanvasTexture with proper SRGBColorSpace & anisotropy.
@@ -64,59 +70,62 @@ export function createBiomeTerrainTextures(
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
 
-  const rand = makeSeededRand(biome.length * 997 + (isHighDetail ? 7 : 3));
+  const rand = makeSeededRand(biome.length * 997 + (isHighDetail ? 19 : 7));
 
-  // Neutral base (vertex colors tint the final terrain surface cleanly)
-  aCtx.fillStyle = '#e0dfd9';
+  // Neutral high-value base so terrain vertex colors control final tint accurately
+  aCtx.fillStyle = '#e5e3dc';
   aCtx.fillRect(0, 0, size, size);
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
   if (biome === 'desert_exodus') {
-    // Wind-rippled sand dunes
+    // Wind-rippled sand dunes with crisp sunlit crest variation
     for (let y = 0; y < size; y += 2) {
-      const wave = Math.sin((y / size) * Math.PI * 16) * 0.5 + 0.5;
-      const lum = Math.round(212 + wave * 30);
-      aCtx.fillStyle = `rgb(${lum}, ${lum - 8}, ${lum - 20})`;
+      const wave =
+        Math.sin((y / size) * Math.PI * 16) * 0.5 +
+        Math.sin((y / size) * Math.PI * 6 + 0.8) * 0.2 +
+        0.5;
+      const lum = Math.round(205 + wave * 42);
+      aCtx.fillStyle = `rgb(${lum}, ${lum - 7}, ${lum - 18})`;
       aCtx.fillRect(0, y, size, 2);
-      const bVal = Math.round(92 + wave * 78);
+      const bVal = Math.round(80 + wave * 96);
       bCtx.fillStyle = `rgb(${bVal}, ${bVal}, ${bVal})`;
       bCtx.fillRect(0, y, size, 2);
     }
-    const grains = isHighDetail ? 4200 : 1400;
+    const grains = isHighDetail ? 4800 : 1600;
     for (let i = 0; i < grains; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const v = 195 + Math.floor(rand() * 55);
-      aCtx.fillStyle = `rgba(${v},${v - 10},${v - 22},0.22)`;
+      const v = 192 + Math.floor(rand() * 60);
+      aCtx.fillStyle = `rgba(${v},${v - 9},${v - 20},0.25)`;
       aCtx.fillRect(x, y, 2, 2);
-      const bv = 100 + Math.floor(rand() * 70);
-      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.25)`;
+      const bv = 92 + Math.floor(rand() * 82);
+      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.28)`;
       bCtx.fillRect(x, y, 2, 2);
     }
   } else if (biome === 'babel_plain') {
-    // Dry packed clay plains with subtle sun-baked cracks & pebbles
-    aCtx.fillStyle = '#d9d0c1';
+    // Dry packed clay plains with sun-baked cracks & scattered pebbles
+    aCtx.fillStyle = '#ded4c4';
     aCtx.fillRect(0, 0, size, size);
-    const patches = isHighDetail ? 2200 : 800;
+    const patches = isHighDetail ? 2600 : 900;
     for (let i = 0; i < patches; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const r = 1.5 + rand() * 8;
-      const v = 185 + Math.floor(rand() * 52);
-      aCtx.fillStyle = `rgba(${v},${v - 6},${v - 16},0.25)`;
+      const v = 185 + Math.floor(rand() * 55);
+      aCtx.fillStyle = `rgba(${v},${v - 6},${v - 16},0.28)`;
       aCtx.beginPath();
       aCtx.arc(x, y, r, 0, Math.PI * 2);
       aCtx.fill();
-      const bv = 95 + Math.floor(rand() * 85);
-      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.26)`;
+      const bv = 92 + Math.floor(rand() * 92);
+      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.28)`;
       bCtx.beginPath();
       bCtx.arc(x, y, r * 0.85, 0, Math.PI * 2);
       bCtx.fill();
     }
-    bCtx.strokeStyle = 'rgba(55,55,55,0.28)';
-    aCtx.strokeStyle = 'rgba(130,115,96,0.22)';
-    for (let c = 0; c < (isHighDetail ? 45 : 18); c++) {
+    bCtx.strokeStyle = 'rgba(42,42,42,0.34)';
+    aCtx.strokeStyle = 'rgba(120,104,84,0.26)';
+    for (let c = 0; c < (isHighDetail ? 54 : 22); c++) {
       let x = rand() * size;
       let y = rand() * size;
       bCtx.beginPath();
@@ -133,61 +142,61 @@ export function createBiomeTerrainTextures(
       aCtx.stroke();
     }
   } else if (biome === 'temple_citadel' || biome === 'heavenly_city') {
-    // Dressed travertine/marble courtyard mottling + subtle seams
-    aCtx.fillStyle = '#e8e5dd';
+    // Dressed travertine / golden-veined marble courtyard tiles + bevelled seams
+    aCtx.fillStyle = '#ece9e2';
     aCtx.fillRect(0, 0, size, size);
     const tile = isHighDetail ? 64 : 32;
     for (let x = 0; x < size; x += tile) {
       for (let y = 0; y < size; y += tile) {
-        const shade = 216 + Math.floor(rand() * 28);
-        aCtx.fillStyle = `rgba(${shade},${shade - 2},${shade - 8},0.45)`;
+        const shade = 214 + Math.floor(rand() * 34);
+        aCtx.fillStyle = `rgba(${shade},${shade - 2},${shade - 7},0.52)`;
         aCtx.fillRect(x + 1, y + 1, tile - 2, tile - 2);
-        const bs = 122 + Math.floor(rand() * 26);
+        const bs = 148 + Math.floor(rand() * 34);
         bCtx.fillStyle = `rgb(${bs},${bs},${bs})`;
         bCtx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
       }
     }
-    const flecks = isHighDetail ? 2000 : 700;
+    const flecks = isHighDetail ? 2400 : 800;
     for (let i = 0; i < flecks; i++) {
       const x = rand() * size;
       const y = rand() * size;
       const v = 200 + Math.floor(rand() * 52);
-      aCtx.fillStyle = `rgba(${v},${v},${v - 5},0.18)`;
+      aCtx.fillStyle = `rgba(${v},${v},${v - 6},0.22)`;
       aCtx.fillRect(x, y, 2 + rand() * 3, 2);
     }
   } else {
-    // Rich organic grass, soil & moss mottling (Eden, Island, Flood, Pastoral, Galilee)
-    const strokes = isHighDetail ? 3800 : 1400;
+    // Rich organic grass tufts, loam patches & fine meadow blade hatching
+    const strokes = isHighDetail ? 4400 : 1600;
     for (let i = 0; i < strokes; i++) {
       const x = rand() * size;
       const y = rand() * size;
-      const r = 1.5 + rand() * (isHighDetail ? 7 : 5);
-      const v = 186 + Math.floor(rand() * 62);
-      aCtx.fillStyle = `rgba(${v - 4},${v + 2},${v - 14},0.22)`;
+      const r = 1.5 + rand() * (isHighDetail ? 7.5 : 5);
+      const v = 188 + Math.floor(rand() * 62);
+      aCtx.fillStyle = `rgba(${v - 4},${v + 3},${v - 14},0.24)`;
       aCtx.beginPath();
       aCtx.arc(x, y, r, 0, Math.PI * 2);
       aCtx.fill();
 
-      const bv = 90 + Math.floor(rand() * 90);
-      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.24)`;
+      const bv = 88 + Math.floor(rand() * 96);
+      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.26)`;
       bCtx.beginPath();
       bCtx.arc(x, y, r * 0.8, 0, Math.PI * 2);
       bCtx.fill();
     }
-    // Fine grass blade hatching for crisp PC close-ups
     if (isHighDetail) {
-      for (let i = 0; i < 2400; i++) {
+      for (let i = 0; i < 3000; i++) {
         const x = rand() * size;
         const y = rand() * size;
-        const len = 4 + rand() * 6;
-        const ang = -Math.PI * 0.5 + (rand() - 0.5) * 0.8;
-        aCtx.strokeStyle = rand() > 0.4 ? 'rgba(235,242,218,0.22)' : 'rgba(155,168,136,0.22)';
+        const len = 4 + rand() * 7;
+        const ang = -Math.PI * 0.5 + (rand() - 0.5) * 0.85;
+        aCtx.strokeStyle = rand() > 0.42 ? 'rgba(240,247,222,0.28)' : 'rgba(148,164,128,0.26)';
         aCtx.lineWidth = 1;
         aCtx.beginPath();
         aCtx.moveTo(x, y);
         aCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
         aCtx.stroke();
-        bCtx.strokeStyle = 'rgba(205,205,205,0.28)';
+
+        bCtx.strokeStyle = rand() > 0.5 ? 'rgba(220,220,220,0.32)' : 'rgba(92,92,92,0.24)';
         bCtx.beginPath();
         bCtx.moveTo(x, y);
         bCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
@@ -196,7 +205,7 @@ export function createBiomeTerrainTextures(
     }
   }
 
-  const repeat = isHighDetail ? 12 : 8;
+  const repeat = isHighDetail ? 14 : 9;
   const albedo = finalizeTexture(albedoCanvas, true, aniso, repeat, repeat);
   const bump = finalizeTexture(bumpCanvas, false, aniso, repeat, repeat);
 
@@ -221,7 +230,7 @@ export function createWaterTextures(isHighDetail: boolean, maxAnisotropy: number
   colCanvas.width = size;
   colCanvas.height = size;
   const ctx = colCanvas.getContext('2d')!;
-  ctx.fillStyle = '#7bb4dc';
+  ctx.fillStyle = '#8cc2e6';
   ctx.fillRect(0, 0, size, size);
 
   const bCanvas = document.createElement('canvas');
@@ -231,34 +240,44 @@ export function createWaterTextures(isHighDetail: boolean, maxAnisotropy: number
   bCtx.fillStyle = '#808080';
   bCtx.fillRect(0, 0, size, size);
 
-  const count = isHighDetail ? 140 : 64;
+  // Tileable sine-wave ripple caustics + radial shimmer
+  const count = isHighDetail ? 160 : 72;
   for (let i = 0; i < count; i++) {
     const x = (i * 53) % size;
     const y = (i * 79) % size;
-    const r = 14 + (i % 6) * (isHighDetail ? 9 : 7);
+    const r = 14 + (i % 6) * (isHighDetail ? 10 : 7);
 
-    const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
-    grad.addColorStop(0, 'rgba(225,246,255,0.34)');
-    grad.addColorStop(0.6, 'rgba(130,192,232,0.12)');
-    grad.addColorStop(1, 'rgba(80,145,198,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    // Draw wrapped across edges for seamless tiling
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        const px = x + ox;
+        const py = y + oy;
+        if (px + r < 0 || px - r > size || py + r < 0 || py - r > size) continue;
 
-    const bg = bCtx.createRadialGradient(x, y, 2, x, y, r);
-    bg.addColorStop(0, 'rgba(235,235,235,0.5)');
-    bg.addColorStop(0.5, 'rgba(145,145,145,0.18)');
-    bg.addColorStop(1, 'rgba(75,75,75,0)');
-    bCtx.fillStyle = bg;
-    bCtx.beginPath();
-    bCtx.arc(x, y, r, 0, Math.PI * 2);
-    bCtx.fill();
+        const grad = ctx.createRadialGradient(px, py, 2, px, py, r);
+        grad.addColorStop(0, 'rgba(235,250,255,0.36)');
+        grad.addColorStop(0.55, 'rgba(138,198,236,0.14)');
+        grad.addColorStop(1, 'rgba(82,148,200,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        const bg = bCtx.createRadialGradient(px, py, 2, px, py, r);
+        bg.addColorStop(0, 'rgba(242,242,242,0.55)');
+        bg.addColorStop(0.5, 'rgba(145,145,145,0.2)');
+        bg.addColorStop(1, 'rgba(70,70,70,0)');
+        bCtx.fillStyle = bg;
+        bCtx.beginPath();
+        bCtx.arc(px, py, r, 0, Math.PI * 2);
+        bCtx.fill();
+      }
+    }
   }
 
   return {
-    ripple: finalizeTexture(colCanvas, true, aniso, 16, 16),
-    bump: finalizeTexture(bCanvas, false, aniso, 16, 16),
+    ripple: finalizeTexture(colCanvas, true, aniso, 24, 24),
+    bump: finalizeTexture(bCanvas, false, aniso, 24, 24),
   };
 }
 
@@ -283,58 +302,360 @@ export function createFoamTexture(): THREE.CanvasTexture {
 }
 
 export function createWoodPlankTexture(baseHex: string, isHighDetail: boolean): THREE.CanvasTexture {
+  return createWoodPlankPBR(baseHex, isHighDetail, isHighDetail ? 4 : 1).map;
+}
+
+export function createWoodPlankPBR(
+  baseHex: string,
+  isHighDetail: boolean,
+  maxAnisotropy = 4
+): PairedPBRTextures {
   const size = isHighDetail ? 256 : 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#a0a0a0';
+  bCtx.fillRect(0, 0, size, size);
+
   const planks = 6;
   const pH = size / planks;
   const rand = makeSeededRand(412);
   for (let i = 0; i < planks; i++) {
     const y = i * pH;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,245,225,0.06)' : 'rgba(25,15,5,0.09)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,245,225,0.08)' : 'rgba(25,15,5,0.1)';
     ctx.fillRect(0, y, size, pH - 2);
-    ctx.fillStyle = 'rgba(25,14,6,0.38)';
+    ctx.fillStyle = 'rgba(22,12,5,0.46)';
     ctx.fillRect(0, y + pH - 2, size, 2);
-    for (let g = 0; g < 18; g++) {
-      ctx.strokeStyle = rand() > 0.5 ? 'rgba(40,22,8,0.14)' : 'rgba(255,235,205,0.08)';
-      ctx.beginPath();
+    bCtx.fillStyle = '#2a2a2a';
+    bCtx.fillRect(0, y + pH - 2, size, 2);
+
+    // Subtle knots & wood grain streaks
+    for (let g = 0; g < 22; g++) {
+      const dark = rand() > 0.48;
+      ctx.strokeStyle = dark ? 'rgba(40,22,8,0.16)' : 'rgba(255,235,205,0.09)';
+      bCtx.strokeStyle = dark ? 'rgba(70,70,70,0.28)' : 'rgba(215,215,215,0.22)';
       const gy = y + rand() * (pH - 4);
+      const dy = (rand() - 0.5) * 4;
+      ctx.beginPath();
       ctx.moveTo(0, gy);
-      ctx.lineTo(size, gy + (rand() - 0.5) * 4);
+      ctx.lineTo(size, gy + dy);
       ctx.stroke();
+      bCtx.beginPath();
+      bCtx.moveTo(0, gy);
+      bCtx.lineTo(size, gy + dy);
+      bCtx.stroke();
     }
   }
-  return finalizeTexture(canvas, true, isHighDetail ? 4 : 1, 2, 2);
+  const map = finalizeTexture(canvas, true, maxAnisotropy, 2, 2);
+  const bumpMap = finalizeTexture(bCanvas, false, maxAnisotropy, 2, 2);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
 }
 
 export function createStoneMasonryTexture(baseHex: string, isHighDetail: boolean): THREE.CanvasTexture {
+  return createStoneMasonryPBR(baseHex, isHighDetail, isHighDetail ? 4 : 1).map;
+}
+
+export function createStoneMasonryPBR(
+  baseHex: string,
+  isHighDetail: boolean,
+  maxAnisotropy = 4,
+  repeatX = 2,
+  repeatY = 2
+): PairedPBRTextures {
   const size = isHighDetail ? 256 : 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#5a5347';
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#4f483d';
   ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#2e2e2e';
+  bCtx.fillRect(0, 0, size, size);
+
   const rows = 8;
   const cols = 4;
   const rh = size / rows;
   const cw = size / cols;
   const baseCol = new THREE.Color(baseHex);
-  const rand = makeSeededRand(901);
+  const rand = makeSeededRand(901 + baseCol.getHex());
+
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 0 ? 0 : cw * 0.5;
     for (let c = -1; c <= cols; c++) {
-      const shade = 0.88 + rand() * 0.24;
+      const shade = 0.86 + rand() * 0.28;
       const col = baseCol.clone().multiplyScalar(shade);
+      const bx = c * cw + offset + 2;
+      const by = r * rh + 2;
+      const bw = cw - 4;
+      const bh = rh - 4;
       ctx.fillStyle = `#${col.getHexString()}`;
-      ctx.fillRect(c * cw + offset + 2, r * rh + 2, cw - 4, rh - 4);
+      ctx.fillRect(bx, by, bw, bh);
+      // Highlight top bevel
+      ctx.fillStyle = 'rgba(255,250,235,0.14)';
+      ctx.fillRect(bx, by, bw, 2);
+
+      const bv = Math.round(145 + rand() * 68);
+      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bCtx.fillRect(bx, by, bw, bh);
     }
   }
-  return finalizeTexture(canvas, true, isHighDetail ? 4 : 1, 2, 2);
+
+  // Fine sandstone pitting & dust weathering
+  const specks = isHighDetail ? 1200 : 350;
+  for (let i = 0; i < specks; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,250,238,0.14)' : 'rgba(38,30,22,0.16)';
+    ctx.fillRect(x, y, 2, 2);
+    bCtx.fillStyle = rand() > 0.5 ? 'rgba(230,230,230,0.22)' : 'rgba(65,65,65,0.25)';
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  const map = finalizeTexture(canvas, true, maxAnisotropy, repeatX, repeatY);
+  const bumpMap = finalizeTexture(bCanvas, false, maxAnisotropy, repeatX, repeatY);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
+}
+
+export function createBarkPBR(isHighDetail: boolean, maxAnisotropy = 4): PairedPBRTextures {
+  const size = isHighDetail ? 256 : 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#4e3521';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#7c7c7c';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rand = makeSeededRand(552);
+  const strips = isHighDetail ? 56 : 28;
+  for (let i = 0; i < strips; i++) {
+    const x = rand() * size;
+    const w = 2 + rand() * 5;
+    const light = rand() > 0.5;
+    ctx.fillStyle = light ? 'rgba(116,84,54,0.52)' : 'rgba(36,22,12,0.6)';
+    ctx.fillRect(x, 0, w, size);
+    bCtx.fillStyle = light ? 'rgba(205,205,205,0.55)' : 'rgba(42,42,42,0.65)';
+    bCtx.fillRect(x, 0, w, size);
+  }
+  for (let r = 0; r < (isHighDetail ? 24 : 12); r++) {
+    const y = rand() * size;
+    ctx.fillStyle = 'rgba(28,16,8,0.28)';
+    ctx.fillRect(0, y, size, 2);
+    bCtx.fillStyle = 'rgba(35,35,35,0.45)';
+    bCtx.fillRect(0, y, size, 2);
+  }
+
+  const map = finalizeTexture(canvas, true, maxAnisotropy, 1, 2);
+  const bumpMap = finalizeTexture(bCanvas, false, maxAnisotropy, 1, 2);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
+}
+
+export function createStripedTentTexture(
+  primaryHex: string,
+  stripeHex: string,
+  accentHex: string,
+  isHighDetail: boolean
+): PairedPBRTextures {
+  const size = isHighDetail ? 256 : 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = primaryHex;
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Woven Bedouin bands
+  const bandPositions = [0.14, 0.42, 0.72, 0.88];
+  bandPositions.forEach((p, idx) => {
+    const y = Math.floor(p * size);
+    const h = Math.floor(size * (idx % 2 === 0 ? 0.1 : 0.05));
+    ctx.fillStyle = idx % 2 === 0 ? stripeHex : accentHex;
+    ctx.fillRect(0, y, size, h);
+    ctx.fillStyle = 'rgba(255,245,220,0.22)';
+    ctx.fillRect(0, y, size, 2);
+    ctx.fillRect(0, y + h - 2, size, 2);
+  });
+
+  // Crosshatch loom weave
+  for (let y = 0; y < size; y += 4) {
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    ctx.fillRect(0, y, size, 1);
+    bCtx.fillStyle = 'rgba(205,205,205,0.28)';
+    bCtx.fillRect(0, y, size, 1);
+  }
+  for (let x = 0; x < size; x += 4) {
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(x, 0, 1, size);
+    bCtx.fillStyle = 'rgba(65,65,65,0.28)';
+    bCtx.fillRect(x, 0, 1, size);
+  }
+
+  const map = finalizeTexture(canvas, true, isHighDetail ? 4 : 1, 2, 1);
+  const bumpMap = finalizeTexture(bCanvas, false, isHighDetail ? 4 : 1, 2, 1);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
+}
+
+export function createSandstonePyramidPBR(isHighDetail: boolean): PairedPBRTextures {
+  const size = isHighDetail ? 256 : 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#cf9e60';
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#707070';
+  bCtx.fillRect(0, 0, size, size);
+
+  const courses = 14;
+  const ch = size / courses;
+  const rand = makeSeededRand(707);
+  for (let r = 0; r < courses; r++) {
+    const y = r * ch;
+    const tone = Math.round(192 + rand() * 34);
+    ctx.fillStyle = `rgba(${tone},${tone - 42},${tone - 96},0.55)`;
+    ctx.fillRect(0, y + 1, size, ch - 2);
+    ctx.fillStyle = 'rgba(92,62,30,0.34)';
+    ctx.fillRect(0, y + ch - 2, size, 2);
+
+    const bt = Math.round(140 + rand() * 60);
+    bCtx.fillStyle = `rgb(${bt},${bt},${bt})`;
+    bCtx.fillRect(0, y + 1, size, ch - 2);
+    bCtx.fillStyle = '#303030';
+    bCtx.fillRect(0, y + ch - 2, size, 2);
+
+    for (let c = 0; c < 6; c++) {
+      const cx = (c / 6) * size + (r % 2) * (size / 12);
+      ctx.fillStyle = 'rgba(85,55,25,0.22)';
+      ctx.fillRect(cx, y, 2, ch);
+      bCtx.fillStyle = '#404040';
+      bCtx.fillRect(cx, y, 2, ch);
+    }
+  }
+
+  const map = finalizeTexture(canvas, true, isHighDetail ? 4 : 1, 2, 2);
+  const bumpMap = finalizeTexture(bCanvas, false, isHighDetail ? 4 : 1, 2, 2);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
+}
+
+export function createPlasterBrickPBR(
+  baseHex: string,
+  isHighDetail: boolean
+): PairedPBRTextures {
+  const size = isHighDetail ? 256 : 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = '#808080';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rand = makeSeededRand(818);
+  const blotches = isHighDetail ? 1400 : 480;
+  for (let i = 0; i < blotches; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 2 + rand() * 8;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(255,244,224,0.1)' : 'rgba(92,66,38,0.11)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    const bv = 98 + Math.floor(rand() * 76);
+    bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.22)`;
+    bCtx.beginPath();
+    bCtx.arc(x, y, r * 0.7, 0, Math.PI * 2);
+    bCtx.fill();
+  }
+
+  // Painted frieze band along bottom
+  ctx.fillStyle = 'rgba(176,120,44,0.42)';
+  ctx.fillRect(0, size - 22, size, 8);
+  ctx.fillStyle = 'rgba(42,92,138,0.36)';
+  ctx.fillRect(0, size - 12, size, 5);
+
+  const map = finalizeTexture(canvas, true, isHighDetail ? 4 : 1, 1, 1);
+  const bumpMap = finalizeTexture(bCanvas, false, isHighDetail ? 4 : 1, 1, 1);
+  return {
+    map,
+    bumpMap,
+    dispose: () => {
+      map.dispose();
+      bumpMap.dispose();
+    },
+  };
 }
 
 export function createWovenFabricTexture(baseHex: string, trimHex?: string): THREE.CanvasTexture {

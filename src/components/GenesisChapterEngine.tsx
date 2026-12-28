@@ -38,7 +38,7 @@ import {
   buildBiblicalWorld,
   getEraFromBook,
 } from '../engine/BiblicalWorldBuilder';
-import { createStoneMasonryTexture } from '../engine/ProceduralTextures';
+import { createStoneMasonryPBR, createWaterTextures } from '../engine/ProceduralTextures';
 import { ModelLoader, SkinnedActorController } from '../engine/ModelLoader';
 import {
   StoryCollider,
@@ -542,6 +542,11 @@ export function GenesisChapterEngine({
         })),
         { x: 0, z: 12, radius: 5.2 },
         { x: 0, z: -1, radius: 2.2 },
+        { x: envProfile.landmarkInteraction.position.x, z: envProfile.landmarkInteraction.position.z, radius: 4.2 },
+        ...(envProfile.hasPatriarchCamp ? [{ x: -9.5, z: 5.2, radius: 4.8 }] : []),
+        ...(envProfile.hasEgyptMonuments ? [{ x: -10.5, z: 6.2, radius: 4.6 }, { x: 10.2, z: -5.8, radius: 4.2 }] : []),
+        ...(envProfile.hasFieldAltar ? [{ x: 8.5, z: -5.5, radius: 3.4 }] : []),
+        ...(envProfile.hasStoneWell ? [{ x: 9.2, z: 4.8, radius: 3.5 }] : []),
       ],
       seed: 1337 + sceneConfig.globalIndex * 31,
       castShadow: settings.enableShadows,
@@ -551,27 +556,34 @@ export function GenesisChapterEngine({
     scene.add(biblicalWorld.root);
     const { treePositions, treeColliders, rockColliders } = biblicalWorld;
 
-    // Surrounding waters stretching to horizon fog (animated surface waves + clearcoat sheen on PC High)
-    const waterSegs = isHighDetail ? 32 : 16;
+    // Surrounding waters stretching to horizon fog (animated ripple bump texture + clearcoat sheen on PC High)
+    const waterSegs = isHighDetail ? 36 : 16;
     const waterGeo = new THREE.PlaneGeometry(360, 360, waterSegs, waterSegs);
     waterGeo.rotateX(-Math.PI / 2);
     const waterPosAttr = waterGeo.attributes.position as THREE.BufferAttribute;
+    const waterTex = createWaterTextures(isHighDetail, maxAniso);
     const waterMat: THREE.MeshStandardMaterial = isHighDetail
       ? new THREE.MeshPhysicalMaterial({
           color: waterStartCol.clone(),
-          roughness: 0.13,
-          metalness: 0.28,
+          map: waterTex.ripple,
+          bumpMap: waterTex.bump,
+          bumpScale: 0.22,
+          roughness: 0.14,
+          metalness: 0.24,
           clearcoat: 0.92,
           clearcoatRoughness: 0.08,
           transparent: true,
-          opacity: 0.87,
+          opacity: 0.89,
         })
       : new THREE.MeshStandardMaterial({
           color: waterStartCol.clone(),
+          map: waterTex.ripple,
+          bumpMap: waterTex.bump,
+          bumpScale: 0.16,
           roughness: 0.22,
-          metalness: 0.35,
+          metalness: 0.3,
           transparent: true,
-          opacity: 0.88,
+          opacity: 0.9,
         });
     const waterMesh = new THREE.Mesh(waterGeo, waterMat);
     waterMesh.position.y = phys.waterLevel;
@@ -679,14 +691,18 @@ export function GenesisChapterEngine({
     const pavZ = 12;
     const pavY = groundHeightAt(pavX, pavZ);
     pavilion.position.set(pavX, pavY - 0.15, pavZ);
+    const pavilionStonePBR = createStoneMasonryPBR(
+      envProfile.biome === 'heavenly_city' ? '#ece8df' : '#c2b8a3',
+      isHighDetail,
+      Math.min(4, maxAniso)
+    );
     const stoneMat = new THREE.MeshStandardMaterial({
       color: envProfile.biome === 'heavenly_city' ? 0xf2eee6 : 0xc7bda8,
-      map: createStoneMasonryTexture(
-        envProfile.biome === 'heavenly_city' ? '#ece8df' : '#c2b8a3',
-        isHighDetail
-      ),
-      roughness: envProfile.biome === 'heavenly_city' ? 0.45 : 0.86,
-      metalness: envProfile.biome === 'heavenly_city' ? 0.14 : 0.04,
+      map: pavilionStonePBR.map,
+      bumpMap: pavilionStonePBR.bumpMap,
+      bumpScale: 0.24,
+      roughness: envProfile.biome === 'heavenly_city' ? 0.42 : 0.86,
+      metalness: envProfile.biome === 'heavenly_city' ? 0.16 : 0.04,
     });
     const bronzeMat = new THREE.MeshStandardMaterial({
       color: sceneConfig.isGenesis1 ? 0xc89a44 : sceneConfig.themeColors.accent,
@@ -1591,6 +1607,10 @@ export function GenesisChapterEngine({
         }
         waterPosAttr.needsUpdate = true;
       }
+      waterTex.ripple.offset.x = elapsed * 0.018 * Math.max(0.6, phys.windStrength * 0.65);
+      waterTex.ripple.offset.y = elapsed * 0.011;
+      waterTex.bump.offset.x = -elapsed * 0.015;
+      waterTex.bump.offset.y = elapsed * 0.014;
       _colorA.copy(envDay1 ? waterEndCol : waterStartCol);
       waterMat.color.lerp(_colorA, dt * 1.2);
 
@@ -1831,11 +1851,15 @@ export function GenesisChapterEngine({
         renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
         renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
         biblicalWorld.dispose();
+        storyLandmarks.dispose();
         livingWorld.dispose();
         traveler.dispose();
         bookNpcs.forEach((npc) => npc.character.dispose());
         glbControllers.forEach((ctrl) => ctrl.dispose());
         glbControllers.length = 0;
+        waterTex.ripple.dispose();
+        waterTex.bump.dispose();
+        pavilionStonePBR.dispose();
         shadowTex.dispose();
         glowTex.dispose();
         particleTex.dispose();
