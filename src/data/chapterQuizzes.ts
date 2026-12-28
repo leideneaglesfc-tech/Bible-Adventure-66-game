@@ -1,4 +1,6 @@
 import { BibleBook, BookDivision, QuizQuestion } from '../types/game';
+import { GENESIS_12_TO_30_STUDIES } from './genesis12to30Quizzes';
+import { GENESIS_31_TO_41_STUDIES } from './genesis31to41Quizzes';
 
 export interface ChapterStudyContent {
   title: string;
@@ -762,7 +764,23 @@ export function getCuratedChapterStudy(
   bookId: string,
   chapter: number
 ): ChapterStudyContent | null {
-  return CURATED_CHAPTER_STUDIES[`${bookId}:${chapter}`] ?? null;
+  const key = `${bookId}:${chapter}`;
+  return (
+    CURATED_CHAPTER_STUDIES[key] ??
+    GENESIS_12_TO_30_STUDIES[key] ??
+    GENESIS_31_TO_41_STUDIES[key] ??
+    null
+  );
+}
+
+export function hasCuratedChapterStudy(bookId: string, chapter: number): boolean {
+  if (bookId === 'genesis' && chapter >= 1 && chapter <= 5) return true;
+  const key = `${bookId}:${chapter}`;
+  return Boolean(
+    CURATED_CHAPTER_STUDIES[key] ??
+      GENESIS_12_TO_30_STUDIES[key] ??
+      GENESIS_31_TO_41_STUDIES[key]
+  );
 }
 
 /** Deterministic integer hash so every chapter gets stable, distinct ordering. */
@@ -1041,7 +1059,7 @@ export function buildChapterSpecificStudy(
     nkjvRef: `${book.name} ${chapter} (NKJV)`,
     summary: `Study guide for ${book.name} Chapter ${chapter} — ${positionLabel} in ${book.division} (${testamentLabel}). Theme focus: ${book.theme}. ${book.summary}`,
     objectives: [
-      `Read or add the chapter text for ${book.name} ${chapter}`,
+      `Read the chapter text for ${book.name} ${chapter}`,
       `Reflect on the theme: ${book.theme}`,
       `Pass the ${book.name} ${chapter} quiz to unlock ${nextTarget}`,
     ],

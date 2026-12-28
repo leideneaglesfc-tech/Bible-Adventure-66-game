@@ -1576,8 +1576,6 @@ export function GenesisWorld3D({
                   updatedAt: '',
                 }
               }
-              onSave={onSaveChapterText}
-              onClear={onClearChapterText}
             />
           </div>
         </div>

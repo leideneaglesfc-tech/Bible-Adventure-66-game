@@ -17,6 +17,7 @@ const NT_IMG = '/src/assets/images/nt_banner_sea_1798225934971.jpg';
 interface MainMenuProps {
   profile: PlayerProfile;
   completedCount: number;
+  resumeTargetLabel?: string | null;
   cloudEmail: string | null;
   onPlayGenesis: () => void;
   onOpenTestament: (testament: Testament) => void;
@@ -30,6 +31,7 @@ interface MainMenuProps {
 export function MainMenu({
   profile,
   completedCount,
+  resumeTargetLabel = null,
   cloudEmail,
   onPlayGenesis,
   onOpenTestament,
@@ -89,7 +91,11 @@ export function MainMenu({
                 className="inline-flex cursor-pointer items-center gap-2 rounded-md bg-[#d4a853] px-6 py-3 text-sm font-semibold text-[#0e1117] whitespace-nowrap transition-colors hover:bg-[#e2bc6f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f5f0e6]"
               >
                 <Compass className="h-4 w-4" aria-hidden="true" />
-                <span>Play Genesis 1 (3D)</span>
+                <span>
+                  {resumeTargetLabel
+                    ? `Resume ${resumeTargetLabel} (3D)`
+                    : 'Play Genesis 1 (3D)'}
+                </span>
               </button>
               <button
                 type="button"

@@ -148,8 +148,6 @@ export function StoryPreviewPanel({
           <ChapterTextEditor
             nkjvRef={loadedScripture?.nkjvRef || study.nkjvRef}
             savedEntry={displayedEntry}
-            onSave={(text, label) => onSaveChapterText(globalIndex, text, label)}
-            onClear={() => onClearChapterText(globalIndex)}
           />
         )}
 

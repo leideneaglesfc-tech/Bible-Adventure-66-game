@@ -18,10 +18,12 @@ import { TopBar } from './components/TopBar';
 import { BADGE_CATALOG, evaluateAndUnlockBadges } from './data/achievements';
 import {
   TOTAL_CHAPTERS,
+  getBookById,
   getChapterStudyContent,
   getCoordinateByGlobalIndex,
   getGlobalChapterIndex,
 } from './data/bibleCatalog';
+import { hasCuratedChapterStudy } from './data/chapterQuizzes';
 import { SceneManager } from './engine/SceneManager';
 import {
   AppSaveData,
@@ -298,15 +300,42 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
+  const getLastCompletedGlobalIndex = (profile: PlayerProfile): number | null => {
+    const entries = Object.entries(profile.completedChapters);
+    if (entries.length === 0) return null;
+    let bestIdx: number | null = null;
+    let bestTime = -1;
+    for (const [key, rec] of entries) {
+      const idx = Number(key);
+      if (!Number.isFinite(idx) || idx < 1 || idx > TOTAL_CHAPTERS) continue;
+      const t = rec?.completedAt ? Date.parse(rec.completedAt) : 0;
+      const safeTime = Number.isFinite(t) ? t : 0;
+      if (
+        bestIdx === null ||
+        safeTime > bestTime ||
+        (safeTime === bestTime && idx > bestIdx)
+      ) {
+        bestIdx = idx;
+        bestTime = safeTime;
+      }
+    }
+    return bestIdx;
+  };
+
   const handlePlayGenesis = () => {
     soundEngine.playClick();
     SceneManager.releaseAllMedia();
-    setSelectedBookId('genesis');
-    setActiveChapter(1);
+    const lastCompleted = getLastCompletedGlobalIndex(activeProfile);
+    const target =
+      lastCompleted !== null
+        ? getCoordinateByGlobalIndex(lastCompleted)
+        : { bookId: 'genesis', chapter: 1 };
+    setSelectedBookId(target.bookId);
+    setActiveChapter(target.chapter);
     updateActiveProfile((p) => ({
       ...p,
-      lastVisitedBookId: 'genesis',
-      lastVisitedChapter: 1,
+      lastVisitedBookId: target.bookId,
+      lastVisitedChapter: target.chapter,
       lastActiveAt: new Date().toISOString(),
     }));
     setScreen('playing');
@@ -645,6 +674,12 @@ export default function App() {
         <MainMenu
           profile={activeProfile}
           completedCount={completedCount}
+          resumeTargetLabel={(() => {
+            const last = getLastCompletedGlobalIndex(activeProfile);
+            if (last === null) return null;
+            const c = getCoordinateByGlobalIndex(last);
+            return `${c.bookName} ${c.chapter}`;
+          })()}
           cloudEmail={cloudUser?.email || cloudUser?.displayName || null}
           onPlayGenesis={handlePlayGenesis}
           onOpenTestament={handleOpenTestament}
@@ -714,6 +749,10 @@ export default function App() {
           title={activeStudy.title}
           nkjvRef={activeStudy.nkjvRef}
           questions={activeStudy.quiz}
+          bookId={selectedBookId}
+          bookName={getBookById(selectedBookId).name}
+          chapter={activeChapter}
+          useDynamicScriptureQuiz={!hasCuratedChapterStudy(selectedBookId, activeChapter)}
           onCancel={() => {
             SceneManager.releaseAllMedia();
             setScreen('playing');

@@ -134,6 +134,8 @@ export function GenesisChapterEngine({
   const isGenesis2to11 = bookId === 'genesis' && chapter >= 2 && chapter <= 11;
   const isGenesis12to16 = bookId === 'genesis' && chapter >= 12 && chapter <= 16;
   const isGenesis17to23 = bookId === 'genesis' && chapter >= 17 && chapter <= 23;
+  const isGenesis24to30 = bookId === 'genesis' && chapter >= 24 && chapter <= 30;
+  const isGenesis31to41 = bookId === 'genesis' && chapter >= 31 && chapter <= 41;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [chapterMissions, setChapterMissions] = useState<CreationMission[]>(sceneConfig.missions);
@@ -233,13 +235,17 @@ export function GenesisChapterEngine({
     joystickRef.current = { x: 0, y: 0 };
     setJoystickKnob({ x: 0, y: 0 });
 
-    if (isGenesis2to11 || isGenesis12to16 || isGenesis17to23) {
+    if (isGenesis2to11 || isGenesis12to16 || isGenesis17to23 || isGenesis24to30 || isGenesis31to41) {
       autoWalkTargetRef.current = null;
       const loadMilestones = isGenesis2to11
         ? import('../data/genesis2to11').then((mod) => mod.getGenesis2to11Milestones(chapter))
         : isGenesis12to16
           ? import('../data/genesis12to16').then((mod) => mod.getGenesis12to16Milestones(chapter))
-          : import('../data/genesis17to23').then((mod) => mod.getGenesis17to23Milestones(chapter));
+          : isGenesis17to23
+            ? import('../data/genesis17to23').then((mod) => mod.getGenesis17to23Milestones(chapter))
+            : isGenesis24to30
+              ? import('../data/genesis24to30').then((mod) => mod.getGenesis24to30Milestones(chapter))
+              : import('../data/genesis31to41').then((mod) => mod.getGenesis31to41Milestones(chapter));
       loadMilestones
         .then((milestones) => {
           if (cancelled) return;
@@ -281,7 +287,7 @@ export function GenesisChapterEngine({
     return () => {
       cancelled = true;
     };
-  }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, sceneConfig.missions]);
+  }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, isGenesis24to30, isGenesis31to41, sceneConfig.missions]);
 
   // Lazy-load scripture text chunk on demand when reader opens
   useEffect(() => {
@@ -2320,8 +2326,6 @@ export function GenesisChapterEngine({
                 nkjvRef={sceneConfig.nkjvRef}
                 compact
                 savedEntry={activeScriptureEntry}
-                onSave={onSaveChapterText}
-                onClear={onClearChapterText}
               />
             )}
           </div>

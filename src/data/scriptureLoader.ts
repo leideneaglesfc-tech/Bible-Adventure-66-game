@@ -38,6 +38,8 @@ function remember(key: string, value: LoadedChapterScripture): LoadedChapterScri
 let genesisCacheRelease: (() => void) | null = null;
 let genesis12to16CacheRelease: (() => void) | null = null;
 let genesis17to23CacheRelease: (() => void) | null = null;
+let genesis24to30CacheRelease: (() => void) | null = null;
+let genesis31to41CacheRelease: (() => void) | null = null;
 
 export function releaseScriptureCache(): void {
   chapterCache.clear();
@@ -49,6 +51,12 @@ export function releaseScriptureCache(): void {
   }
   if (genesis17to23CacheRelease) {
     genesis17to23CacheRelease();
+  }
+  if (genesis24to30CacheRelease) {
+    genesis24to30CacheRelease();
+  }
+  if (genesis31to41CacheRelease) {
+    genesis31to41CacheRelease();
   }
 }
 
@@ -139,7 +147,6 @@ export function buildFallbackChapterPassage(bookId: string, chapter: number): Lo
     `3 Chapter focus: ${study.objectives[0] ?? `Explore the story and teaching of ${book.name} Chapter ${chapter}.`}`,
     `4 Reflection: ${study.objectives[1] ?? `Consider how God speaks and guides faithfully in ${book.name}.`}`,
     `5 Readiness: Complete all six story stations in this chapter world, then pass the quiz to unlock the next chapter of Scripture.`,
-    `6 (To read verbatim licensed NKJV verses here offline, tap “Edit Text” to paste your copy or add JSON chunks under /scripture/${bookId}/${chapter}.json.)`,
   ].join('\n');
 
   return {
@@ -213,6 +220,38 @@ export async function loadChapterScripture(
     const mod = await import('./genesis17to23');
     genesis17to23CacheRelease = mod.releaseGenesis17to23Cache;
     const parsed = mod.getGenesis17to23Chapter(chapter);
+    if (parsed) {
+      return remember(cacheKey, {
+        globalIndex,
+        nkjvRef: `Genesis ${chapter}:1–${parsed.verses.length} (NKJV)`,
+        label: `Genesis ${chapter} · ${parsed.title}`,
+        text: parsed.rawText,
+        source: 'builtin',
+      });
+    }
+  }
+
+  // Lazy-loaded Genesis Chapters 24–30 dedicated module (user-provided verbatim NKJV text)
+  if (bookId === 'genesis' && chapter >= 24 && chapter <= 30) {
+    const mod = await import('./genesis24to30');
+    genesis24to30CacheRelease = mod.releaseGenesis24to30Cache;
+    const parsed = mod.getGenesis24to30Chapter(chapter);
+    if (parsed) {
+      return remember(cacheKey, {
+        globalIndex,
+        nkjvRef: `Genesis ${chapter}:1–${parsed.verses.length} (NKJV)`,
+        label: `Genesis ${chapter} · ${parsed.title}`,
+        text: parsed.rawText,
+        source: 'builtin',
+      });
+    }
+  }
+
+  // Lazy-loaded Genesis Chapters 31–41 dedicated module (user-provided verbatim NKJV text)
+  if (bookId === 'genesis' && chapter >= 31 && chapter <= 41) {
+    const mod = await import('./genesis31to41');
+    genesis31to41CacheRelease = mod.releaseGenesis31to41Cache;
+    const parsed = mod.getGenesis31to41Chapter(chapter);
     if (parsed) {
       return remember(cacheKey, {
         globalIndex,
