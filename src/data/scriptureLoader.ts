@@ -36,11 +36,19 @@ function remember(key: string, value: LoadedChapterScripture): LoadedChapterScri
 }
 
 let genesisCacheRelease: (() => void) | null = null;
+let genesis12to16CacheRelease: (() => void) | null = null;
+let genesis17to23CacheRelease: (() => void) | null = null;
 
 export function releaseScriptureCache(): void {
   chapterCache.clear();
   if (genesisCacheRelease) {
     genesisCacheRelease();
+  }
+  if (genesis12to16CacheRelease) {
+    genesis12to16CacheRelease();
+  }
+  if (genesis17to23CacheRelease) {
+    genesis17to23CacheRelease();
   }
 }
 
@@ -173,6 +181,38 @@ export async function loadChapterScripture(
     const mod = await import('./genesis2to11');
     genesisCacheRelease = mod.releaseGenesis2to11Cache;
     const parsed = mod.getGenesis2to11Chapter(chapter);
+    if (parsed) {
+      return remember(cacheKey, {
+        globalIndex,
+        nkjvRef: `Genesis ${chapter}:1–${parsed.verses.length} (NKJV)`,
+        label: `Genesis ${chapter} · ${parsed.title}`,
+        text: parsed.rawText,
+        source: 'builtin',
+      });
+    }
+  }
+
+  // Lazy-loaded Genesis Chapters 12–16 dedicated module (user-provided verbatim NKJV text)
+  if (bookId === 'genesis' && chapter >= 12 && chapter <= 16) {
+    const mod = await import('./genesis12to16');
+    genesis12to16CacheRelease = mod.releaseGenesis12to16Cache;
+    const parsed = mod.getGenesis12to16Chapter(chapter);
+    if (parsed) {
+      return remember(cacheKey, {
+        globalIndex,
+        nkjvRef: `Genesis ${chapter}:1–${parsed.verses.length} (NKJV)`,
+        label: `Genesis ${chapter} · ${parsed.title}`,
+        text: parsed.rawText,
+        source: 'builtin',
+      });
+    }
+  }
+
+  // Lazy-loaded Genesis Chapters 17–23 dedicated module (user-provided verbatim NKJV text)
+  if (bookId === 'genesis' && chapter >= 17 && chapter <= 23) {
+    const mod = await import('./genesis17to23');
+    genesis17to23CacheRelease = mod.releaseGenesis17to23Cache;
+    const parsed = mod.getGenesis17to23Chapter(chapter);
     if (parsed) {
       return remember(cacheKey, {
         globalIndex,

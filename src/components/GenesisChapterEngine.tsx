@@ -132,6 +132,8 @@ export function GenesisChapterEngine({
     [sceneConfig.bookName, chapter, sceneConfig.globalIndex]
   );
   const isGenesis2to11 = bookId === 'genesis' && chapter >= 2 && chapter <= 11;
+  const isGenesis12to16 = bookId === 'genesis' && chapter >= 12 && chapter <= 16;
+  const isGenesis17to23 = bookId === 'genesis' && chapter >= 17 && chapter <= 23;
 
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [chapterMissions, setChapterMissions] = useState<CreationMission[]>(sceneConfig.missions);
@@ -231,12 +233,16 @@ export function GenesisChapterEngine({
     joystickRef.current = { x: 0, y: 0 };
     setJoystickKnob({ x: 0, y: 0 });
 
-    if (isGenesis2to11) {
+    if (isGenesis2to11 || isGenesis12to16 || isGenesis17to23) {
       autoWalkTargetRef.current = null;
-      import('../data/genesis2to11')
-        .then((mod) => {
+      const loadMilestones = isGenesis2to11
+        ? import('../data/genesis2to11').then((mod) => mod.getGenesis2to11Milestones(chapter))
+        : isGenesis12to16
+          ? import('../data/genesis12to16').then((mod) => mod.getGenesis12to16Milestones(chapter))
+          : import('../data/genesis17to23').then((mod) => mod.getGenesis17to23Milestones(chapter));
+      loadMilestones
+        .then((milestones) => {
           if (cancelled) return;
-          const milestones = mod.getGenesis2to11Milestones(chapter);
           const merged = milestones
             ? sceneConfig.missions.map((base, idx) => {
                 const ms = milestones[idx];
@@ -275,7 +281,7 @@ export function GenesisChapterEngine({
     return () => {
       cancelled = true;
     };
-  }, [bookId, chapter, isGenesis2to11, sceneConfig.missions]);
+  }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, sceneConfig.missions]);
 
   // Lazy-load scripture text chunk on demand when reader opens
   useEffect(() => {
