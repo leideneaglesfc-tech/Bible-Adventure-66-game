@@ -531,6 +531,52 @@ export function ProfilePanel({
           </button>
         </form>
       </section>
+
+      {/* Developer Credits */}
+      <section className="mt-6 rounded-xl border border-[#f5f0e6]/10 bg-[#151a24] p-5 sm:p-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <img
+              src="/assets/aistudio/UbiTek_logo_c9d4e7bd.png"
+              alt="UbiTek Consultants logo"
+              className="h-16 w-16 shrink-0 rounded-lg border border-[#3aa6ff]/40 bg-[#05080f] object-contain p-1 sm:h-20 sm:w-20"
+            />
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[#d4a853]">
+                About the Developer
+              </p>
+              <h2 className="font-display text-lg font-semibold text-[#f5f0e6]">
+                UbiTek Consultants
+              </h2>
+              <p className="mt-0.5 text-xs text-[#b5ae9e]">
+                Software &amp; Game Development · CCTV &amp; Network Installation
+              </p>
+              <p className="mt-0.5 text-[11px] italic text-[#9eb4cc]">
+                Your Trusted Technology Partner
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-1 text-xs text-[#d9d2c4]">
+            <p>
+              <span className="text-[#b5ae9e]">Founder:</span>{' '}
+              <span className="font-medium text-[#f5f0e6]">Jermaine Nehemia</span>
+            </p>
+            <p>
+              <span className="text-[#b5ae9e]">Cell:</span>{' '}
+              <a href="tel:0699301067" className="hover:text-[#d4a853]">
+                069 930 1067
+              </a>
+            </p>
+            <p>
+              <span className="text-[#b5ae9e]">Email:</span>{' '}
+              <a href="mailto:nehemiajermaine@outlook.com" className="hover:text-[#d4a853]">
+                nehemiajermaine@outlook.com
+              </a>
+            </p>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

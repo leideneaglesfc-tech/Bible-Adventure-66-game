@@ -87,7 +87,10 @@ function resolveTerrainBiome(era: BiblicalEra, custom?: string): TerrainBiome {
     custom === 'desert_exodus' ||
     custom === 'temple_citadel' ||
     custom === 'galilee_coast' ||
-    custom === 'heavenly_city'
+    custom === 'heavenly_city' ||
+    custom === 'volcanic_ash' ||
+    custom === 'egypt_courtyard' ||
+    custom === 'twilight_highland'
   ) {
     return custom;
   }
@@ -166,6 +169,12 @@ export function buildBiblicalWorld(
       ? 0xbba988
       : biome === 'galilee_coast'
       ? 0x5c8b4e
+      : biome === 'volcanic_ash'
+      ? 0x54463e
+      : biome === 'egypt_courtyard'
+      ? 0xd6bc88
+      : biome === 'twilight_highland'
+      ? 0x69786b
       : 0x5f8c4a;
 
   const endColor = new THREE.Color(options.terrainEndHex ?? defaultLandColor);
@@ -174,10 +183,14 @@ export function buildBiblicalWorld(
   const crestColor =
     biome === 'heavenly_city'
       ? new THREE.Color(0xf6f0df)
-      : biome === 'desert_exodus'
+      : biome === 'desert_exodus' || biome === 'egypt_courtyard'
       ? new THREE.Color(0xe6cb9c)
       : biome === 'babel_plain'
       ? new THREE.Color(0xd2b58b)
+      : biome === 'volcanic_ash'
+      ? new THREE.Color(0x7c5544)
+      : biome === 'twilight_highland'
+      ? new THREE.Color(0x9aa6b0)
       : new THREE.Color(endColor).lerp(new THREE.Color(0xc4b898), 0.32);
   const deepBedColor = new THREE.Color(shoreColor).multiplyScalar(0.62);
 
@@ -231,10 +244,22 @@ export function buildBiblicalWorld(
     color: options.startBarren ? startColor.clone() : new THREE.Color(0xffffff),
     map: terrainPBR.albedo,
     bumpMap: terrainPBR.bump,
-    bumpScale: biome === 'desert_exodus' ? 0.38 : biome === 'temple_citadel' ? 0.16 : 0.26,
+    bumpScale:
+      biome === 'desert_exodus' || biome === 'volcanic_ash'
+        ? 0.4
+        : biome === 'temple_citadel' || biome === 'egypt_courtyard'
+        ? 0.18
+        : 0.28,
     vertexColors: true,
-    roughness: biome === 'heavenly_city' ? 0.48 : biome === 'desert_exodus' ? 0.92 : 0.88,
-    metalness: biome === 'heavenly_city' ? 0.14 : 0.02,
+    roughness:
+      biome === 'heavenly_city'
+        ? 0.44
+        : biome === 'egypt_courtyard'
+        ? 0.62
+        : biome === 'desert_exodus' || biome === 'volcanic_ash'
+        ? 0.94
+        : 0.88,
+    metalness: biome === 'heavenly_city' ? 0.16 : biome === 'egypt_courtyard' ? 0.08 : 0.02,
   });
 
   const terrain = new THREE.Mesh(terrainGeo, terrainMat);
@@ -260,8 +285,12 @@ export function buildBiblicalWorld(
   const foliagePalettes =
     biome === 'eden_garden'
       ? [0x2e7d34, 0x3b8f3f, 0x4da249, 0x63ad4a]
-      : biome === 'desert_exodus' || biome === 'babel_plain'
+      : biome === 'desert_exodus' || biome === 'babel_plain' || biome === 'egypt_courtyard'
       ? [0x587f3d, 0x678d42, 0x4d7337]
+      : biome === 'volcanic_ash'
+      ? [0x5c5346, 0x6c5844, 0x4e463d]
+      : biome === 'twilight_highland'
+      ? [0x3d5c50, 0x4a6b59, 0x324d43]
       : biome === 'temple_citadel'
       ? [0x335d34, 0x3e6b3a, 0x4e7944]
       : biome === 'heavenly_city'
@@ -484,8 +513,13 @@ export function buildBiblicalWorld(
 
     const sc = 0.85 + rand() * 0.38;
     const rot = rand() * Math.PI * 2;
-    if (biome === 'desert_exodus' || biome === 'babel_plain') {
+    if (biome === 'desert_exodus' || biome === 'babel_plain' || biome === 'egypt_courtyard') {
       createDatePalm(tx, tz, sc, rot);
+    } else if (biome === 'volcanic_ash') {
+      if (i % 3 === 0) createCypressTree(tx, tz, sc * 0.72, rot);
+    } else if (biome === 'twilight_highland') {
+      if (i % 2 === 0) createCypressTree(tx, tz, sc, rot);
+      else createBroadleafTree(tx, tz, sc * 0.92, rot);
     } else if (biome === 'temple_citadel') {
       if (i % 3 === 0) createBroadleafTree(tx, tz, sc, rot);
       else createCypressTree(tx, tz, sc, rot);
@@ -500,7 +534,16 @@ export function buildBiblicalWorld(
 
   // 4. Grounded Faceted Boulders & Limestone Outcrops (with rockColliders)
   const rockMat = new THREE.MeshStandardMaterial({
-    color: biome === 'desert_exodus' ? 0xb88b5a : biome === 'heavenly_city' ? 0xd9d2c5 : 0x8e8679,
+    color:
+      biome === 'desert_exodus' || biome === 'egypt_courtyard'
+        ? 0xc49762
+        : biome === 'volcanic_ash'
+        ? 0x3b3532
+        : biome === 'twilight_highland'
+        ? 0x7b838c
+        : biome === 'heavenly_city'
+        ? 0xd9d2c5
+        : 0x8e8679,
     map: stonePBR.map,
     bumpMap: stonePBR.bumpMap,
     bumpScale: 0.28,

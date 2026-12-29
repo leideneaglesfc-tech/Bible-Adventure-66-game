@@ -29,9 +29,30 @@ export interface StoryCollider {
   radius: number;
 }
 
+export interface ChapterAtmosphere {
+  skyVoidHex: string;
+  skyMidHex: string;
+  skyBrightHex: string;
+  fogDensity: number;
+  hemiSkyHex: string;
+  hemiGroundHex: string;
+  hemiIntensity: number;
+  sunHex: string;
+  sunIntensity: number;
+  sunPosition: { x: number; y: number; z: number };
+  rimHex: string;
+  terrainStartHex: string;
+  terrainEndHex: string;
+  shoreHex: string;
+  waterStartHex: string;
+  waterEndHex: string;
+  pavilionStoneHex: string;
+}
+
 export interface StoryEnvironmentProfile {
   biome: TerrainBiome;
   biomeLabel: string;
+  atmosphere: ChapterAtmosphere;
   hasSerpent: boolean;
   hasCamel: boolean;
   hasFloodArk: boolean;
@@ -139,14 +160,20 @@ export function resolveStoryEnvironment(
     if (chapter === 1) {
       biome = 'creation_island';
       biomeLabel = 'Dawn of Creation';
-    } else if (chapter === 2 || chapter === 3) {
+    } else if (chapter === 2) {
       biome = 'eden_garden';
-      biomeLabel = 'Garden of Eden';
+      biomeLabel = 'Morning in Eden';
+    } else if (chapter === 3) {
+      biome = 'eden_garden';
+      biomeLabel = 'Dusk of the Fall';
+    } else if (chapter === 4 || chapter === 5) {
+      biome = 'pastoral_hills';
+      biomeLabel = 'Early Farmlands';
     } else if (chapter >= 6 && chapter <= 9) {
       biome = 'flood_waters';
       biomeLabel =
         chapter === 7
-          ? 'Great Flood Waters'
+          ? 'Great Flood Storm'
           : chapter === 9
           ? 'Rainbow Covenant Shore'
           : 'Ark Sanctuary';
@@ -157,29 +184,35 @@ export function resolveStoryEnvironment(
       biome = 'pastoral_hills';
       biomeLabel = 'Shechem & Bethel Camp';
     } else if (chapter === 15 || chapter === 17) {
-      biome = 'pastoral_hills';
-      biomeLabel = 'Covenant Plains';
+      biome = 'twilight_highland';
+      biomeLabel = 'Starlit Covenant Night';
     } else if (chapter === 16 || chapter === 21 || chapter === 24 || chapter === 26 || chapter === 29) {
-      biome = 'pastoral_hills';
-      biomeLabel = 'Desert Well & Tents';
+      biome = chapter === 24 ? 'desert_exodus' : 'pastoral_hills';
+      biomeLabel = chapter === 24 ? 'Nahor Well at Dusk' : 'Desert Well & Tents';
     } else if (chapter === 18) {
       biome = 'pastoral_hills';
       biomeLabel = 'Oaks of Mamre';
     } else if (chapter === 19) {
-      biome = 'desert_exodus';
+      biome = 'volcanic_ash';
       biomeLabel = 'Valley of Sodom';
     } else if (chapter === 22) {
-      biome = 'pastoral_hills';
-      biomeLabel = 'Mount Moriah Altar';
+      biome = 'twilight_highland';
+      biomeLabel = 'Mount Moriah Mist';
     } else if (chapter === 28) {
-      biome = 'pastoral_hills';
-      biomeLabel = 'Bethel Stairway';
+      biome = 'twilight_highland';
+      biomeLabel = 'Bethel Starry Stairway';
     } else if (chapter === 31) {
+      biome = 'twilight_highland';
+      biomeLabel = 'Mizpah Mountain Ridge';
+    } else if (chapter === 37) {
       biome = 'pastoral_hills';
-      biomeLabel = 'Mizpah Ridge';
-    } else if (chapter >= 37) {
-      biome = 'desert_exodus';
-      biomeLabel = chapter === 37 ? 'Dothan Fields & Egypt Road' : 'Egypt & Pharaoh’s Court';
+      biomeLabel = 'Dothan Fields & Cistern';
+    } else if (chapter >= 39 && chapter <= 45) {
+      biome = 'egypt_courtyard';
+      biomeLabel = chapter >= 42 ? 'Egypt Grain Terraces' : 'Pharaoh’s Palace Court';
+    } else if (chapter >= 46) {
+      biome = 'eden_garden';
+      biomeLabel = 'Goshen Delta Oasis';
     } else {
       biome = 'pastoral_hills';
       biomeLabel = 'Patriarch Meadows';
@@ -232,9 +265,13 @@ export function resolveStoryEnvironment(
       rolling *= 0.28;
     } else if (biome === 'desert_exodus') {
       rolling = Math.sin(x * 0.18 + Math.cos(z * 0.1) * 1.1) * 0.95 + Math.cos(z * 0.16) * 0.55;
-    } else if (biome === 'temple_citadel' || biome === 'heavenly_city') {
+    } else if (biome === 'temple_citadel' || biome === 'heavenly_city' || biome === 'egypt_courtyard') {
       const raw = Math.cos(dist * 0.22) * 0.65;
       rolling = Math.round(raw * 3) / 3;
+    } else if (biome === 'volcanic_ash') {
+      rolling = Math.sin(x * 0.22) * Math.cos(z * 0.2) * 0.9 + Math.cos(dist * 0.35) * 0.3;
+    } else if (biome === 'twilight_highland') {
+      rolling = Math.sin(x * 0.14) * Math.cos(z * 0.14) * 0.85 + Math.cos(dist * 0.2) * 0.35;
     } else if (biome === 'eden_garden') {
       rolling = Math.sin(x * 0.12) * Math.cos(z * 0.12) * 0.55;
     }
@@ -350,6 +387,45 @@ export function resolveStoryEnvironment(
         windStrength: 0.95,
         groundDrag: 1.0,
         weather: 'mist',
+      };
+    }
+    if (biome === 'volcanic_ash') {
+      return {
+        gravity: 19.0,
+        jumpVelocity: 6.9,
+        walkSpeed: 7.0,
+        waterLevel: -0.25,
+        waveAmplitude: 0.04,
+        waveSpeed: 0.8,
+        windStrength: 1.75,
+        groundDrag: 0.9,
+        weather: 'dust',
+      };
+    }
+    if (biome === 'egypt_courtyard') {
+      return {
+        gravity: 18.4,
+        jumpVelocity: 7.2,
+        walkSpeed: 7.7,
+        waterLevel: -0.18,
+        waveAmplitude: 0.04,
+        waveSpeed: 1.0,
+        windStrength: 0.7,
+        groundDrag: 1.0,
+        weather: isGen && chapter >= 42 ? 'dust' : 'sun_motes',
+      };
+    }
+    if (biome === 'twilight_highland') {
+      return {
+        gravity: 17.6,
+        jumpVelocity: 7.5,
+        walkSpeed: 7.5,
+        waterLevel: -0.16,
+        waveAmplitude: 0.05,
+        waveSpeed: 1.05,
+        windStrength: 0.85,
+        groundDrag: 1.0,
+        weather: hasJacobLadder || isCovenantTorch ? 'sun_motes' : 'mist',
       };
     }
     return {
@@ -535,11 +611,455 @@ export function resolveStoryEnvironment(
     }
   })();
 
+  const atmosphere: ChapterAtmosphere = (() => {
+    if (isGen) {
+      if (chapter === 1) {
+        return {
+          skyVoidHex: '#0b1020',
+          skyMidHex: '#6da6d9',
+          skyBrightHex: '#78b2e2',
+          fogDensity: 0.017,
+          hemiSkyHex: '#86bce8',
+          hemiGroundHex: '#263329',
+          hemiIntensity: 0.74,
+          sunHex: '#ffdfb0',
+          sunIntensity: 0.98,
+          sunPosition: { x: 28, y: 36, z: -24 },
+          rimHex: '#7ca2d6',
+          terrainStartHex: '#6d685c',
+          terrainEndHex: '#6f9452',
+          shoreHex: '#cab78c',
+          waterStartHex: '#132b45',
+          waterEndHex: '#1e6091',
+          pavilionStoneHex: '#c2b8a3',
+        };
+      }
+      if (chapter === 2) {
+        return {
+          skyVoidHex: '#4f90b8',
+          skyMidHex: '#83c5e2',
+          skyBrightHex: '#b3e0f2',
+          fogDensity: 0.012,
+          hemiSkyHex: '#9ee0f2',
+          hemiGroundHex: '#2f5230',
+          hemiIntensity: 0.85,
+          sunHex: '#fff0c4',
+          sunIntensity: 1.05,
+          sunPosition: { x: 24, y: 40, z: -18 },
+          rimHex: '#8ad4b8',
+          terrainStartHex: '#5a824a',
+          terrainEndHex: '#428f48',
+          shoreHex: '#d2c295',
+          waterStartHex: '#1a687a',
+          waterEndHex: '#33a3a8',
+          pavilionStoneHex: '#cfc6b2',
+        };
+      }
+      if (chapter === 3) {
+        return {
+          skyVoidHex: '#3f2e3a',
+          skyMidHex: '#a1624f',
+          skyBrightHex: '#cf8b5e',
+          fogDensity: 0.018,
+          hemiSkyHex: '#cf8d6d',
+          hemiGroundHex: '#382a22',
+          hemiIntensity: 0.68,
+          sunHex: '#ffad70',
+          sunIntensity: 0.92,
+          sunPosition: { x: -32, y: 18, z: -20 },
+          rimHex: '#9e6b87',
+          terrainStartHex: '#635943',
+          terrainEndHex: '#5b6c3e',
+          shoreHex: '#a89472',
+          waterStartHex: '#283344',
+          waterEndHex: '#47596d',
+          pavilionStoneHex: '#a99986',
+        };
+      }
+      if (chapter === 7) {
+        return {
+          skyVoidHex: '#141e2e',
+          skyMidHex: '#2f455e',
+          skyBrightHex: '#46607a',
+          fogDensity: 0.025,
+          hemiSkyHex: '#4d6785',
+          hemiGroundHex: '#1b242c',
+          hemiIntensity: 0.62,
+          sunHex: '#a9c4dc',
+          sunIntensity: 0.65,
+          sunPosition: { x: 18, y: 38, z: 22 },
+          rimHex: '#6f90b5',
+          terrainStartHex: '#464d52',
+          terrainEndHex: '#525e52',
+          shoreHex: '#6c6e68',
+          waterStartHex: '#0d1b2a',
+          waterEndHex: '#1e3e58',
+          pavilionStoneHex: '#8d949b',
+        };
+      }
+      if (chapter === 9) {
+        return {
+          skyVoidHex: '#3c7fb3',
+          skyMidHex: '#73b9e2',
+          skyBrightHex: '#a8dcf5',
+          fogDensity: 0.011,
+          hemiSkyHex: '#9ad0f0',
+          hemiGroundHex: '#2c4a38',
+          hemiIntensity: 0.88,
+          sunHex: '#fff3cc',
+          sunIntensity: 1.08,
+          sunPosition: { x: 26, y: 34, z: -22 },
+          rimHex: '#79c2d6',
+          terrainStartHex: '#577355',
+          terrainEndHex: '#5d9150',
+          shoreHex: '#d4c398',
+          waterStartHex: '#175478',
+          waterEndHex: '#2894b8',
+          pavilionStoneHex: '#ccc3b1',
+        };
+      }
+      if (chapter === 10 || chapter === 11) {
+        return {
+          skyVoidHex: '#705841',
+          skyMidHex: '#bd8f5e',
+          skyBrightHex: '#ddb47c',
+          fogDensity: 0.017,
+          hemiSkyHex: '#e0b887',
+          hemiGroundHex: '#5f472e',
+          hemiIntensity: 0.78,
+          sunHex: '#ffd799',
+          sunIntensity: 1.05,
+          sunPosition: { x: 30, y: 28, z: -20 },
+          rimHex: '#b88d65',
+          terrainStartHex: '#9b7b55',
+          terrainEndHex: '#bc9968',
+          shoreHex: '#ccb082',
+          waterStartHex: '#3f5a69',
+          waterEndHex: '#5c7c88',
+          pavilionStoneHex: '#c8a67a',
+        };
+      }
+      if (chapter === 15 || chapter === 17) {
+        return {
+          skyVoidHex: '#0d152c',
+          skyMidHex: '#1f2e57',
+          skyBrightHex: '#334878',
+          fogDensity: 0.016,
+          hemiSkyHex: '#5670b0',
+          hemiGroundHex: '#2c241b',
+          hemiIntensity: 0.64,
+          sunHex: '#ffca82',
+          sunIntensity: 0.78,
+          sunPosition: { x: -24, y: 26, z: -28 },
+          rimHex: '#f0b367',
+          terrainStartHex: '#5b584d',
+          terrainEndHex: '#636d53',
+          shoreHex: '#96876d',
+          waterStartHex: '#0e1b33',
+          waterEndHex: '#1f3962',
+          pavilionStoneHex: '#a79f91',
+        };
+      }
+      if (chapter === 19) {
+        return {
+          skyVoidHex: '#2e1918',
+          skyMidHex: '#7d3a2c',
+          skyBrightHex: '#bf653f',
+          fogDensity: 0.023,
+          hemiSkyHex: '#cc7047',
+          hemiGroundHex: '#2c201b',
+          hemiIntensity: 0.7,
+          sunHex: '#ff9657',
+          sunIntensity: 0.94,
+          sunPosition: { x: -30, y: 16, z: -18 },
+          rimHex: '#d45a35',
+          terrainStartHex: '#3c332f',
+          terrainEndHex: '#54453d',
+          shoreHex: '#6c5a4c',
+          waterStartHex: '#292428',
+          waterEndHex: '#4f3a36',
+          pavilionStoneHex: '#786860',
+        };
+      }
+      if (chapter === 22) {
+        return {
+          skyVoidHex: '#4c657e',
+          skyMidHex: '#8ca6bd',
+          skyBrightHex: '#b8ccde',
+          fogDensity: 0.02,
+          hemiSkyHex: '#b3c9db',
+          hemiGroundHex: '#42494a',
+          hemiIntensity: 0.78,
+          sunHex: '#fff0d4',
+          sunIntensity: 0.88,
+          sunPosition: { x: 24, y: 26, z: -26 },
+          rimHex: '#9eb8cf',
+          terrainStartHex: '#72797a',
+          terrainEndHex: '#6f816a',
+          shoreHex: '#b2b2a5',
+          waterStartHex: '#2c485e',
+          waterEndHex: '#4d738c',
+          pavilionStoneHex: '#bcc0be',
+        };
+      }
+      if (chapter === 24) {
+        return {
+          skyVoidHex: '#4d3a54',
+          skyMidHex: '#c47b66',
+          skyBrightHex: '#f0b67d',
+          fogDensity: 0.015,
+          hemiSkyHex: '#edb284',
+          hemiGroundHex: '#593e2e',
+          hemiIntensity: 0.78,
+          sunHex: '#ffd18f',
+          sunIntensity: 1.0,
+          sunPosition: { x: -34, y: 20, z: -22 },
+          rimHex: '#b67d96',
+          terrainStartHex: '#9e7e56',
+          terrainEndHex: '#d1a46b',
+          shoreHex: '#dfc296',
+          waterStartHex: '#254a66',
+          waterEndHex: '#3f8c9b',
+          pavilionStoneHex: '#cfb694',
+        };
+      }
+      if (chapter === 28) {
+        return {
+          skyVoidHex: '#0c1330',
+          skyMidHex: '#24356b',
+          skyBrightHex: '#4860a0',
+          fogDensity: 0.015,
+          hemiSkyHex: '#6e84cc',
+          hemiGroundHex: '#232838',
+          hemiIntensity: 0.68,
+          sunHex: '#ffe3a3',
+          sunIntensity: 0.84,
+          sunPosition: { x: 10, y: 42, z: -18 },
+          rimHex: '#f2cf7e',
+          terrainStartHex: '#555d6b',
+          terrainEndHex: '#5a6e63',
+          shoreHex: '#8d9296',
+          waterStartHex: '#101d3b',
+          waterEndHex: '#244175',
+          pavilionStoneHex: '#a5aab2',
+        };
+      }
+      if (chapter === 31) {
+        return {
+          skyVoidHex: '#445869',
+          skyMidHex: '#7d9db0',
+          skyBrightHex: '#b0cad6',
+          fogDensity: 0.016,
+          hemiSkyHex: '#a1bfcf',
+          hemiGroundHex: '#354033',
+          hemiIntensity: 0.78,
+          sunHex: '#ffe8bd',
+          sunIntensity: 0.94,
+          sunPosition: { x: 28, y: 28, z: -24 },
+          rimHex: '#97b8c9',
+          terrainStartHex: '#6b7064',
+          terrainEndHex: '#627d58',
+          shoreHex: '#b8b29b',
+          waterStartHex: '#274659',
+          waterEndHex: '#44768c',
+          pavilionStoneHex: '#b3b5ac',
+        };
+      }
+      if (chapter >= 39 && chapter <= 41) {
+        return {
+          skyVoidHex: '#2d6ea3',
+          skyMidHex: '#5ea4d4',
+          skyBrightHex: '#a4d5f0',
+          fogDensity: 0.011,
+          hemiSkyHex: '#9fd0ed',
+          hemiGroundHex: '#785f3d',
+          hemiIntensity: 0.88,
+          sunHex: '#fff0c2',
+          sunIntensity: 1.12,
+          sunPosition: { x: 26, y: 38, z: -20 },
+          rimHex: '#52b4ba',
+          terrainStartHex: '#b59362',
+          terrainEndHex: '#dbc08c',
+          shoreHex: '#e6d3a8',
+          waterStartHex: '#174f70',
+          waterEndHex: '#247f9e',
+          pavilionStoneHex: '#d9c39a',
+        };
+      }
+      if (chapter >= 42 && chapter <= 45) {
+        return {
+          skyVoidHex: '#6d5840',
+          skyMidHex: '#c29864',
+          skyBrightHex: '#e6c185',
+          fogDensity: 0.016,
+          hemiSkyHex: '#e8c48e',
+          hemiGroundHex: '#694e32',
+          hemiIntensity: 0.84,
+          sunHex: '#ffe0a3',
+          sunIntensity: 1.08,
+          sunPosition: { x: 30, y: 30, z: -20 },
+          rimHex: '#4ba4ad',
+          terrainStartHex: '#a88456',
+          terrainEndHex: '#cfa96e',
+          shoreHex: '#dfc28d',
+          waterStartHex: '#26536b',
+          waterEndHex: '#3e7f91',
+          pavilionStoneHex: '#cfb58d',
+        };
+      }
+      if (chapter >= 46) {
+        return {
+          skyVoidHex: '#3c6e91',
+          skyMidHex: '#78b2cc',
+          skyBrightHex: '#b5dced',
+          fogDensity: 0.013,
+          hemiSkyHex: '#9ed2e6',
+          hemiGroundHex: '#314f32',
+          hemiIntensity: 0.84,
+          sunHex: '#ffecc2',
+          sunIntensity: 1.02,
+          sunPosition: { x: 28, y: 34, z: -22 },
+          rimHex: '#82c4b4',
+          terrainStartHex: '#627d4e',
+          terrainEndHex: '#4c8e50',
+          shoreHex: '#cfc096',
+          waterStartHex: '#19546b',
+          waterEndHex: '#2c8fa3',
+          pavilionStoneHex: '#cbc2b0',
+        };
+      }
+    }
+
+    switch (biome) {
+      case 'eden_garden':
+        return {
+          skyVoidHex: '#4684ad',
+          skyMidHex: '#7dc0de',
+          skyBrightHex: '#b0e0f2',
+          fogDensity: 0.013,
+          hemiSkyHex: '#9cdaf0',
+          hemiGroundHex: '#2d4f2e',
+          hemiIntensity: 0.84,
+          sunHex: '#fff0c8',
+          sunIntensity: 1.04,
+          sunPosition: { x: 24, y: 38, z: -20 },
+          rimHex: '#8ad4b8',
+          terrainStartHex: '#5e7e4f',
+          terrainEndHex: '#4e8c4b',
+          shoreHex: '#c9bb92',
+          waterStartHex: '#165a73',
+          waterEndHex: '#2c99a8',
+          pavilionStoneHex: '#cbc2ae',
+        };
+      case 'desert_exodus':
+        return {
+          skyVoidHex: '#6b533e',
+          skyMidHex: '#c99865',
+          skyBrightHex: '#ebd09a',
+          fogDensity: 0.015,
+          hemiSkyHex: '#ffd199',
+          hemiGroundHex: '#6b4f32',
+          hemiIntensity: 0.8,
+          sunHex: '#ffdfa8',
+          sunIntensity: 1.08,
+          sunPosition: { x: 32, y: 32, z: -22 },
+          rimHex: '#e0b079',
+          terrainStartHex: '#a8895e',
+          terrainEndHex: '#d5b179',
+          shoreHex: '#e0c89d',
+          waterStartHex: '#1d4d6b',
+          waterEndHex: '#2b7f9c',
+          pavilionStoneHex: '#d4be98',
+        };
+      case 'temple_citadel':
+        return {
+          skyVoidHex: '#3c5d82',
+          skyMidHex: '#7ca7cc',
+          skyBrightHex: '#bed8ed',
+          fogDensity: 0.012,
+          hemiSkyHex: '#a6c9e8',
+          hemiGroundHex: '#595040',
+          hemiIntensity: 0.84,
+          sunHex: '#fff0cf',
+          sunIntensity: 1.05,
+          sunPosition: { x: 28, y: 38, z: -22 },
+          rimHex: '#e6ca8e',
+          terrainStartHex: '#9e9075',
+          terrainEndHex: '#c2b08e',
+          shoreHex: '#dcd0b4',
+          waterStartHex: '#1c4c70',
+          waterEndHex: '#2f7ca6',
+          pavilionStoneHex: '#ded5c2',
+        };
+      case 'heavenly_city':
+        return {
+          skyVoidHex: '#4f629c',
+          skyMidHex: '#a9b3e0',
+          skyBrightHex: '#fff2cf',
+          fogDensity: 0.011,
+          hemiSkyHex: '#fff5dc',
+          hemiGroundHex: '#6d6552',
+          hemiIntensity: 0.92,
+          sunHex: '#fff4d4',
+          sunIntensity: 1.12,
+          sunPosition: { x: 24, y: 42, z: -22 },
+          rimHex: '#9ed7f5',
+          terrainStartHex: '#c9c2b2',
+          terrainEndHex: '#e2ddd2',
+          shoreHex: '#efe7d1',
+          waterStartHex: '#246894',
+          waterEndHex: '#54b4d6',
+          pavilionStoneHex: '#f0ebe0',
+        };
+      case 'galilee_coast':
+        return {
+          skyVoidHex: '#2b5e87',
+          skyMidHex: '#66a5cf',
+          skyBrightHex: '#a8d5ee',
+          fogDensity: 0.013,
+          hemiSkyHex: '#8bc4e8',
+          hemiGroundHex: '#2a4231',
+          hemiIntensity: 0.82,
+          sunHex: '#ffe9bf',
+          sunIntensity: 1.02,
+          sunPosition: { x: 26, y: 36, z: -22 },
+          rimHex: '#7cc6db',
+          terrainStartHex: '#637558',
+          terrainEndHex: '#5b8a4e',
+          shoreHex: '#cfc098',
+          waterStartHex: '#134970',
+          waterEndHex: '#2484b0',
+          pavilionStoneHex: '#c9bfa8',
+        };
+      default:
+        return {
+          skyVoidHex: '#315478',
+          skyMidHex: '#72a7d1',
+          skyBrightHex: '#a8d0eb',
+          fogDensity: 0.014,
+          hemiSkyHex: '#86bce8',
+          hemiGroundHex: '#2e3d2a',
+          hemiIntensity: 0.78,
+          sunHex: '#ffdfb0',
+          sunIntensity: 0.98,
+          sunPosition: { x: 28, y: 36, z: -24 },
+          rimHex: '#7ca2d6',
+          terrainStartHex: '#6d685c',
+          terrainEndHex: '#668f50',
+          shoreHex: '#cab78c',
+          waterStartHex: '#163c5e',
+          waterEndHex: '#26729e',
+          pavilionStoneHex: '#c4ba9e',
+        };
+    }
+  })();
+
   return {
     biome,
     biomeLabel,
+    atmosphere,
     hasSerpent: isGen && chapter === 3,
-    hasCamel: biome === 'desert_exodus' || hasPatriarchCamp,
+    hasCamel: biome === 'desert_exodus' || biome === 'egypt_courtyard' || hasPatriarchCamp,
     hasFloodArk: biome === 'flood_waters',
     hasRainbow: biome === 'flood_waters' && chapter === 9,
     hasEdenTrees: biome === 'eden_garden',
@@ -559,7 +1079,10 @@ export function resolveStoryEnvironment(
     hasJosephCistern,
     hasTabernacle,
     isPalmOrCypress:
-      biome === 'desert_exodus' || biome === 'galilee_coast' || biome === 'temple_citadel',
+      biome === 'desert_exodus' ||
+      biome === 'egypt_courtyard' ||
+      biome === 'galilee_coast' ||
+      biome === 'temple_citadel',
     physics,
     landmarkInteraction,
     groundHeightAt,

@@ -77,6 +77,9 @@ export function MainMenu({
             <p className="mb-2 text-xs font-medium tracking-wide text-[#d4a853] sm:text-sm">
               {profile.name} · {completedCount.toLocaleString()} / {TOTAL_CHAPTERS.toLocaleString()} chapters completed · {TOTAL_BOOKS} books
             </p>
+            <p className="mb-2 text-[11px] font-medium tracking-wide text-[#d9d2c4]">
+              Developed by <span className="font-semibold text-[#f5f0e6]">UbiTek Consultants</span>
+            </p>
             <h1 className="font-display text-balance text-3xl font-semibold leading-tight text-[#f5f0e6] sm:text-5xl lg:text-[3.25rem]">
               Walk Through Every Chapter of Scripture
             </h1>
@@ -328,10 +331,59 @@ export function MainMenu({
         </button>
       </section>
 
-      {/* Licensing & Milestone Note */}
-      <footer className="mt-12 border-t border-[#f5f0e6]/10 pt-6 text-xs leading-relaxed text-[#b5ae9e]">
+      {/* Developer Credit & Licensing Footer */}
+      <footer className="mt-12 border-t border-[#f5f0e6]/10 pt-8 text-xs leading-relaxed text-[#b5ae9e]">
+        <div className="mb-6 flex flex-col gap-5 rounded-xl border border-[#f5f0e6]/12 bg-[#151a24] p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-4">
+            <img
+              src="/assets/aistudio/UbiTek_logo_c9d4e7bd.png"
+              alt="UbiTek Consultants logo"
+              className="h-20 w-20 shrink-0 rounded-xl border border-[#3aa6ff]/40 bg-[#05080f] object-contain p-1 sm:h-24 sm:w-24"
+            />
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-[#d4a853]">
+                Developed By
+              </p>
+              <h2 className="font-display mt-0.5 text-lg font-semibold text-[#f5f0e6] sm:text-xl">
+                UbiTek Consultants
+              </h2>
+              <p className="mt-0.5 text-xs text-[#d9d2c4]">
+                Software &amp; Game Development · CCTV Installation &amp; Configuration · Network Installation
+              </p>
+              <p className="mt-1 text-[11px] italic text-[#9eb4cc]">
+                Innovation · Security · Connectivity — Your Trusted Technology Partner
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1 border-t border-[#f5f0e6]/10 pt-3 text-xs text-[#d9d2c4] sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
+            <p>
+              <span className="text-[#b5ae9e]">Founder:</span>{' '}
+              <span className="font-semibold text-[#f5f0e6]">Jermaine Nehemia</span>
+            </p>
+            <p>
+              <span className="text-[#b5ae9e]">Cell:</span>{' '}
+              <a
+                href="tel:0699301067"
+                className="font-medium text-[#f5f0e6] hover:text-[#d4a853]"
+              >
+                069 930 1067
+              </a>
+            </p>
+            <p>
+              <span className="text-[#b5ae9e]">Email:</span>{' '}
+              <a
+                href="mailto:nehemiajermaine@outlook.com"
+                className="font-medium text-[#f5f0e6] hover:text-[#d4a853]"
+              >
+                nehemiajermaine@outlook.com
+              </a>
+            </p>
+          </div>
+        </div>
+
         <p>
-          Scripture belongs to God; the New King James Version (NKJV) translation wording is copyrighted. This playable foundation presents faithful summaries, classic phrasing, and exact NKJV chapter references while keeping slots ready for licensed NKJV text integration.
+          © {new Date().getFullYear()} UbiTek Consultants. Scripture belongs to God; the New King James Version (NKJV) translation wording is copyrighted. This playable foundation presents faithful summaries, storytelling dialogue, and exact chapter references while keeping slots ready for licensed NKJV text integration.
         </p>
       </footer>
     </main>

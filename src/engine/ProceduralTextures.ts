@@ -9,7 +9,10 @@ export type TerrainBiome =
   | 'desert_exodus'
   | 'temple_citadel'
   | 'galilee_coast'
-  | 'heavenly_city';
+  | 'heavenly_city'
+  | 'volcanic_ash'
+  | 'egypt_courtyard'
+  | 'twilight_highland';
 
 function makeSeededRand(seedInit: number): () => number {
   let s = seedInit >>> 0;
@@ -163,6 +166,115 @@ export function createBiomeTerrainTextures(
       const v = 200 + Math.floor(rand() * 52);
       aCtx.fillStyle = `rgba(${v},${v},${v - 6},0.22)`;
       aCtx.fillRect(x, y, 2 + rand() * 3, 2);
+    }
+  } else if (biome === 'egypt_courtyard') {
+    // Dressed ochre limestone slabs inlaid with subtle lapis/turquoise Nile border bands
+    aCtx.fillStyle = '#e5d4b2';
+    aCtx.fillRect(0, 0, size, size);
+    const tile = isHighDetail ? 64 : 32;
+    for (let x = 0; x < size; x += tile) {
+      for (let y = 0; y < size; y += tile) {
+        const shade = 208 + Math.floor(rand() * 38);
+        aCtx.fillStyle = `rgb(${shade}, ${shade - 14}, ${shade - 38})`;
+        aCtx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+        const bs = 142 + Math.floor(rand() * 36);
+        bCtx.fillStyle = `rgb(${bs}, ${bs}, ${bs})`;
+        bCtx.fillRect(x + 2, y + 2, tile - 4, tile - 4);
+        // Subtle recessed mortar
+        aCtx.strokeStyle = 'rgba(128, 96, 58, 0.42)';
+        aCtx.lineWidth = 2;
+        aCtx.strokeRect(x + 1, y + 1, tile - 2, tile - 2);
+      }
+    }
+    // Decorative turquoise-gold runner stripe every 4 tiles
+    aCtx.fillStyle = 'rgba(46, 134, 140, 0.32)';
+    aCtx.fillRect(0, Math.floor(size * 0.48), size, isHighDetail ? 12 : 6);
+    aCtx.fillStyle = 'rgba(212, 168, 83, 0.34)';
+    aCtx.fillRect(0, Math.floor(size * 0.47), size, 3);
+    aCtx.fillRect(0, Math.floor(size * 0.48) + (isHighDetail ? 12 : 6), size, 3);
+    const dust = isHighDetail ? 3000 : 1000;
+    for (let i = 0; i < dust; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const v = 212 + Math.floor(rand() * 36);
+      aCtx.fillStyle = `rgba(${v},${v - 14},${v - 34},0.22)`;
+      aCtx.fillRect(x, y, 2, 2);
+    }
+  } else if (biome === 'volcanic_ash') {
+    // Cracked dark basalt crust with ash drifts and faint warm amber seams
+    aCtx.fillStyle = '#473e3a';
+    aCtx.fillRect(0, 0, size, size);
+    const ash = isHighDetail ? 2600 : 900;
+    for (let i = 0; i < ash; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 1.5 + rand() * 9;
+      const v = 58 + Math.floor(rand() * 58);
+      aCtx.fillStyle = `rgba(${v + 8},${v},${v - 4},0.3)`;
+      aCtx.beginPath();
+      aCtx.arc(x, y, r, 0, Math.PI * 2);
+      aCtx.fill();
+      const bv = 72 + Math.floor(rand() * 96);
+      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.3)`;
+      bCtx.beginPath();
+      bCtx.arc(x, y, r * 0.8, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+    for (let c = 0; c < (isHighDetail ? 42 : 18); c++) {
+      let x = rand() * size;
+      let y = rand() * size;
+      aCtx.strokeStyle = c % 4 === 0 ? 'rgba(214, 108, 44, 0.55)' : 'rgba(28, 24, 22, 0.62)';
+      aCtx.lineWidth = c % 4 === 0 ? 1.8 : 1.4;
+      bCtx.strokeStyle = 'rgba(24,24,24,0.65)';
+      aCtx.beginPath();
+      bCtx.beginPath();
+      aCtx.moveTo(x, y);
+      bCtx.moveTo(x, y);
+      for (let s = 0; s < 5; s++) {
+        x += (rand() - 0.5) * 48;
+        y += (rand() - 0.5) * 48;
+        aCtx.lineTo(x, y);
+        bCtx.lineTo(x, y);
+      }
+      aCtx.stroke();
+      bCtx.stroke();
+    }
+  } else if (biome === 'twilight_highland') {
+    // Rugged silver-slate mountain stone mingled with moss & heather tufts
+    aCtx.fillStyle = '#9aa198';
+    aCtx.fillRect(0, 0, size, size);
+    const patches = isHighDetail ? 3600 : 1200;
+    for (let i = 0; i < patches; i++) {
+      const x = rand() * size;
+      const y = rand() * size;
+      const r = 2 + rand() * 8;
+      const isMoss = rand() > 0.55;
+      if (isMoss) {
+        const g = 132 + Math.floor(rand() * 48);
+        aCtx.fillStyle = `rgba(${g - 18},${g + 4},${g - 20},0.3)`;
+      } else {
+        const v = 138 + Math.floor(rand() * 56);
+        aCtx.fillStyle = `rgba(${v},${v + 2},${v + 8},0.28)`;
+      }
+      aCtx.beginPath();
+      aCtx.arc(x, y, r, 0, Math.PI * 2);
+      aCtx.fill();
+      const bv = 86 + Math.floor(rand() * 108);
+      bCtx.fillStyle = `rgba(${bv},${bv},${bv},0.3)`;
+      bCtx.beginPath();
+      bCtx.arc(x, y, r * 0.78, 0, Math.PI * 2);
+      bCtx.fill();
+    }
+    if (isHighDetail) {
+      for (let i = 0; i < 42; i++) {
+        const y = rand() * size;
+        aCtx.strokeStyle = 'rgba(105, 112, 118, 0.24)';
+        aCtx.lineWidth = 2;
+        aCtx.beginPath();
+        aCtx.moveTo(0, y);
+        aCtx.lineTo(size, y + (rand() - 0.5) * 18);
+        aCtx.stroke();
+      }
     }
   } else {
     // Rich organic grass tufts, loam patches & fine meadow blade hatching

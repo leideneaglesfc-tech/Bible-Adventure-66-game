@@ -15,7 +15,13 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { buildChapterSceneConfig } from '../data/chapterSceneConfig';
-import { LoadedChapterScripture, loadChapterScripture } from '../data/scriptureLoader';
+import {
+  WorldExchange,
+  buildDialogueSpokenText,
+  buildMissionDialogue,
+  buildWorldExchange,
+  formatStorySceneLabel,
+} from '../data/storyDialogueBuilder';
 import {
   createLivingWorld,
   LivingWorldHandle,
@@ -53,8 +59,7 @@ import { ControlMode, CreationMission, GraphicsQuality, RelicType } from '../typ
 import { soundEngine } from '../utils/audio';
 import { narrationManager } from '../utils/narration';
 import { CustomChapterText } from '../utils/storage';
-import { ChapterTextEditor } from './ChapterTextEditor';
-import { NarrationBar } from './NarrationBar';
+import { StoryDialogueView } from './StoryDialogueView';
 
 interface GenesisChapterEngineProps {
   bookId: string;
@@ -144,11 +149,9 @@ export function GenesisChapterEngine({
   const [activeBeacon, setActiveBeacon] = useState<number>(1);
   const [activeMissionModal, setActiveMissionModal] = useState<CreationMission | null>(null);
   const [showChapterReader, setShowChapterReader] = useState<boolean>(false);
-  const [loadedScripture, setLoadedScripture] = useState<LoadedChapterScripture | null>(null);
-  const [loadingScripture, setLoadingScripture] = useState<boolean>(false);
   const [nearbyDay, setNearbyDay] = useState<number | null>(null);
   const [nearbyInteraction, setNearbyInteraction] = useState<WorldInteraction | null>(null);
-  const [interactionToast, setInteractionToast] = useState<WorldInteraction | null>(null);
+  const [interactionToast, setInteractionToast] = useState<WorldExchange | null>(null);
   const [hudExpanded, setHudExpanded] = useState<boolean>(true);
   const [contextLost, setContextLost] = useState<boolean>(false);
   const [voiceGender, setVoiceGender] = useState<NarratorGender>(() =>
@@ -188,6 +191,8 @@ export function GenesisChapterEngine({
 
   const interactTriggerRef = useRef<boolean>(false);
   const jumpTriggerRef = useRef<boolean>(false);
+  const touchInteractStampRef = useRef<number>(0);
+  const touchJumpStampRef = useRef<number>(0);
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const modalOpenRef = useRef<boolean>(false);
   const joystickOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
@@ -231,7 +236,6 @@ export function GenesisChapterEngine({
       window.clearTimeout(toastTimerRef.current);
       toastTimerRef.current = null;
     }
-    setLoadedScripture(null);
     setContextLost(false);
     joystickRef.current = { x: 0, y: 0 };
     setJoystickKnob({ x: 0, y: 0 });
@@ -292,25 +296,7 @@ export function GenesisChapterEngine({
     };
   }, [bookId, chapter, isGenesis2to11, isGenesis12to16, isGenesis17to23, isGenesis24to30, isGenesis31to41, isGenesis42to50, sceneConfig.missions]);
 
-  // Lazy-load scripture text chunk on demand when reader opens
-  useEffect(() => {
-    if (!showChapterReader) return;
-    let cancelled = false;
-    setLoadingScripture(true);
-    loadChapterScripture(bookId, chapter)
-      .then((entry) => {
-        if (!cancelled) {
-          setLoadedScripture(entry);
-          setLoadingScripture(false);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setLoadingScripture(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [bookId, chapter, showChapterReader]);
+  // Note: 3D mode uses interactive Narrator + Human Dialogue storytelling instead of raw scripture.
 
   useEffect(() => {
     modalOpenRef.current = Boolean(activeMissionModal) || showChapterReader;
@@ -331,7 +317,8 @@ export function GenesisChapterEngine({
   }, []);
 
   const showWorldGreeting = (inter: WorldInteraction) => {
-    setInteractionToast(inter);
+    const exchange = buildWorldExchange(inter.name, inter.message, inter.kind);
+    setInteractionToast(exchange);
     soundEngine.playDayUnlocked(inter.kind === 'human' ? 2 : inter.kind === 'animal' ? 5 : 3);
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -339,7 +326,7 @@ export function GenesisChapterEngine({
     toastTimerRef.current = window.setTimeout(() => {
       setInteractionToast(null);
       toastTimerRef.current = null;
-    }, 6500);
+    }, 7500);
   };
 
   const totalObjectives = chapterMissions.length;
@@ -368,7 +355,11 @@ export function GenesisChapterEngine({
 
     setActiveMissionModal(mission);
     soundEngine.playDayUnlocked(day);
-    void narratorVoice.speak(mission.retelling, `${bookId}_${chapter}_station_${day}`);
+    const dialogueLines = buildMissionDialogue(bookId, sceneConfig.bookName, chapter, mission);
+    void narratorVoice.speak(
+      buildDialogueSpokenText(dialogueLines),
+      `${bookId}_${chapter}_station_${day}`
+    );
   };
 
   const walkToBeacon = (day: number) => {
@@ -416,16 +407,17 @@ export function GenesisChapterEngine({
     );
 
     const scene = new THREE.Scene();
-    const skyVoid = new THREE.Color(sceneConfig.skyVoidHex);
-    const skyDay1 = new THREE.Color(sceneConfig.skyVoidHex).lerp(
-      new THREE.Color(sceneConfig.skyMidHex),
+    const atmo = envProfile.atmosphere;
+    const skyVoid = new THREE.Color(atmo.skyVoidHex);
+    const skyDay1 = new THREE.Color(atmo.skyVoidHex).lerp(
+      new THREE.Color(atmo.skyMidHex),
       0.55
     );
-    const skyDay2 = new THREE.Color(sceneConfig.skyMidHex);
-    const skyDay4 = new THREE.Color(sceneConfig.skyBrightHex);
+    const skyDay2 = new THREE.Color(atmo.skyMidHex);
+    const skyDay4 = new THREE.Color(atmo.skyBrightHex);
 
     scene.background = skyVoid.clone();
-    scene.fog = new THREE.FogExp2(skyVoid.getHex(), 0.017);
+    scene.fog = new THREE.FogExp2(skyVoid.getHex(), atmo.fogDensity);
 
     const camera = new THREE.PerspectiveCamera(
       56,
@@ -454,31 +446,16 @@ export function GenesisChapterEngine({
     // Track optional .glb skeletal controllers for clean disposal on exit/chapter change
     const glbControllers: SkinnedActorController[] = [];
 
-    // Biome-aware hemisphere sky & ground bounce lighting + soft warm directional shadows
-    const hemiSkyHex =
-      envProfile.biome === 'desert_exodus' || envProfile.biome === 'babel_plain'
-        ? 0xffcf96
-        : envProfile.biome === 'flood_waters'
-        ? 0x456087
-        : envProfile.biome === 'heavenly_city'
-        ? 0xfff5dc
-        : envProfile.biome === 'eden_garden' || envProfile.biome === 'pastoral_hills'
-        ? 0x86bce8
-        : 0x4b6399;
-    const hemiGroundHex =
-      envProfile.biome === 'desert_exodus' || envProfile.biome === 'babel_plain'
-        ? 0x6b4f32
-        : envProfile.biome === 'heavenly_city'
-        ? 0x6d6552
-        : 0x263329;
-    const hemiLight = new THREE.HemisphereLight(hemiSkyHex, hemiGroundHex, 0.72);
+    // Chapter-specific sky & ground bounce lighting + directional sun shadows
+    const hemiLight = new THREE.HemisphereLight(
+      atmo.hemiSkyHex,
+      atmo.hemiGroundHex,
+      atmo.hemiIntensity
+    );
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(
-      envProfile.biome === 'heavenly_city' ? 0xfff2cf : 0xffdfb0,
-      0.95
-    );
-    sunLight.position.set(28, 36, -24);
+    const sunLight = new THREE.DirectionalLight(atmo.sunHex, atmo.sunIntensity);
+    sunLight.position.set(atmo.sunPosition.x, atmo.sunPosition.y, atmo.sunPosition.z);
     if (settings.enableShadows) {
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(settings.shadowMapSize, settings.shadowMapSize);
@@ -495,7 +472,7 @@ export function GenesisChapterEngine({
     }
     scene.add(sunLight);
 
-    const rimLight = new THREE.DirectionalLight(0x7ca2d6, 0.45);
+    const rimLight = new THREE.DirectionalLight(atmo.rimHex, 0.48);
     rimLight.position.set(-22, 18, 26);
     scene.add(rimLight);
 
@@ -505,26 +482,12 @@ export function GenesisChapterEngine({
     const phys = envProfile.physics;
 
     // Era-accurate undulating biblical terrain, multi-part trees (olive/palm/cedar), boulders & horizon ridges
-    const waterStartCol = new THREE.Color(sceneConfig.waterStartHex);
-    const waterEndCol = new THREE.Color(sceneConfig.waterEndHex);
+    const waterStartCol = new THREE.Color(atmo.waterStartHex);
+    const waterEndCol = new THREE.Color(atmo.waterEndHex);
     const isGenesis1Scene = sceneConfig.bookId === 'genesis' && sceneConfig.chapter === 1;
-    const terrainStartCol = new THREE.Color(sceneConfig.terrainStartHex);
-    const terrainEndCol = new THREE.Color(sceneConfig.terrainEndHex);
-    const terrainShoreCol = new THREE.Color(sceneConfig.shoreHex);
-    if (envProfile.biome === 'desert_exodus') {
-      terrainEndCol.set('#d5b179');
-      terrainShoreCol.set('#e0c89d');
-      terrainStartCol.set('#a8895e');
-    } else if (envProfile.biome === 'eden_garden') {
-      terrainEndCol.set('#4e8c4b');
-      terrainShoreCol.set('#c9bb92');
-    } else if (envProfile.biome === 'babel_plain') {
-      terrainEndCol.set('#b89a6f');
-      terrainShoreCol.set('#a38b69');
-    } else if (envProfile.biome === 'heavenly_city') {
-      terrainEndCol.set('#dcd8cf');
-      terrainShoreCol.set('#efe7d1');
-    }
+    const terrainStartCol = new THREE.Color(atmo.terrainStartHex);
+    const terrainEndCol = new THREE.Color(atmo.terrainEndHex);
+    const terrainShoreCol = new THREE.Color(atmo.shoreHex);
 
     const bookNumber = getBookById(bookId).order;
     const biblicalEra = getEraFromBook(bookNumber, chapter);
@@ -695,16 +658,16 @@ export function GenesisChapterEngine({
     const pavY = groundHeightAt(pavX, pavZ);
     pavilion.position.set(pavX, pavY - 0.15, pavZ);
     const pavilionStonePBR = createStoneMasonryPBR(
-      envProfile.biome === 'heavenly_city' ? '#ece8df' : '#c2b8a3',
+      atmo.pavilionStoneHex,
       isHighDetail,
       Math.min(4, maxAniso)
     );
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: envProfile.biome === 'heavenly_city' ? 0xf2eee6 : 0xc7bda8,
+      color: atmo.pavilionStoneHex,
       map: pavilionStonePBR.map,
       bumpMap: pavilionStonePBR.bumpMap,
       bumpScale: 0.24,
-      roughness: envProfile.biome === 'heavenly_city' ? 0.42 : 0.86,
+      roughness: envProfile.biome === 'heavenly_city' ? 0.42 : envProfile.biome === 'egypt_courtyard' ? 0.64 : 0.86,
       metalness: envProfile.biome === 'heavenly_city' ? 0.16 : 0.04,
     });
     const bronzeMat = new THREE.MeshStandardMaterial({
@@ -1121,6 +1084,11 @@ export function GenesisChapterEngine({
     ];
 
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') {
+        return;
+      }
       const code = e.code;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         e.preventDefault();
@@ -1572,25 +1540,59 @@ export function GenesisChapterEngine({
       const envDay4 = !isGen1 || hasDay4;
       const envDay5 = !isGen1 || hasDay5;
 
-      // Smooth sky & lighting progression (void until Day 1 in Genesis 1)
-      const targetSky = envDay4 ? skyDay4 : envDay2 ? skyDay2 : envDay1 ? skyDay1 : skyVoid;
+      // Smooth sky & lighting progression per chapter atmosphere (void until Day 1 in Genesis 1)
+      const storyProgress = unlockedDaysRef.current.length;
+      const targetSky = isGen1
+        ? envDay4
+          ? skyDay4
+          : envDay2
+          ? skyDay2
+          : envDay1
+          ? skyDay1
+          : skyVoid
+        : storyProgress >= 4
+        ? skyDay4
+        : storyProgress >= 2
+        ? skyDay2
+        : skyDay1;
       (scene.background as THREE.Color).lerp(targetSky, dt * 1.1);
       (scene.fog as THREE.FogExp2).color.copy(scene.background as THREE.Color);
+      const targetFog = isGen1
+        ? envDay2
+          ? 0.0085
+          : envDay1
+          ? 0.011
+          : 0.017
+        : atmo.fogDensity;
       (scene.fog as THREE.FogExp2).density = THREE.MathUtils.damp(
         (scene.fog as THREE.FogExp2).density,
-        envDay2 ? 0.0085 : envDay1 ? 0.011 : 0.017,
+        targetFog,
         2.0,
         dt
       );
+      const targetSunIntensity = isGen1
+        ? envDay4
+          ? 2.45
+          : envDay1
+          ? 1.85
+          : 0.9
+        : atmo.sunIntensity * (1.28 + Math.min(storyProgress, 6) * 0.07);
       sunLight.intensity = THREE.MathUtils.damp(
         sunLight.intensity,
-        envDay4 ? 2.45 : envDay1 ? 1.85 : 0.9,
+        targetSunIntensity,
         1.8,
         dt
       );
+      const targetHemiIntensity = isGen1
+        ? envDay2
+          ? 1.05
+          : envDay1
+          ? 0.85
+          : 0.62
+        : atmo.hemiIntensity;
       hemiLight.intensity = THREE.MathUtils.damp(
         hemiLight.intensity,
-        envDay2 ? 1.05 : envDay1 ? 0.85 : 0.62,
+        targetHemiIntensity,
         1.8,
         dt
       );
@@ -1785,8 +1787,23 @@ export function GenesisChapterEngine({
             position: { x: nearestBookNpc.x, z: nearestBookNpc.z },
           }
         : null;
+      const lm = envProfile.landmarkInteraction;
+      const distLandmark = Math.hypot(playerPos.x - lm.position.x, playerPos.z - lm.position.z);
+      const landmarkInteraction: WorldInteraction | null =
+        distLandmark < 4.9
+          ? {
+              id: lm.id,
+              kind: 'object',
+              name: lm.name,
+              actionLabel: lm.actionLabel,
+              message: lm.message,
+              position: lm.position,
+            }
+          : null;
       const foundInter =
-        foundNearby === null ? npcInteraction ?? livingResult.nearbyInteraction : null;
+        foundNearby === null
+          ? npcInteraction ?? landmarkInteraction ?? livingResult.nearbyInteraction
+          : null;
       const foundInterId = foundInter?.id ?? null;
       if (foundInterId !== currentNearbyInterId) {
         currentNearbyInterId = foundInterId;
@@ -1801,6 +1818,10 @@ export function GenesisChapterEngine({
           celebratePulseRef.current = 1.25;
           showWorldGreeting(npcInteraction);
           void narratorVoice.speak(npcInteraction.message, `npc_${npcInteraction.id}`);
+        } else if (landmarkInteraction !== null && foundInter?.id === landmarkInteraction.id) {
+          celebratePulseRef.current = 1.1;
+          showWorldGreeting(landmarkInteraction);
+          void narratorVoice.speak(landmarkInteraction.message, `lm_${landmarkInteraction.id}`);
         } else if (foundInter !== null) {
           const triggered = livingWorld.triggerInteraction(foundInter.id);
           if (triggered) {
@@ -1879,7 +1900,12 @@ export function GenesisChapterEngine({
 
   // Android virtual thumbstick handlers
   const handleStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Some mobile WebViews throw if pointerId is already released
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     joystickOriginRef.current = {
       id: e.pointerId,
@@ -1891,6 +1917,7 @@ export function GenesisChapterEngine({
 
   const handleStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!joystickOriginRef.current || joystickOriginRef.current.id !== e.pointerId) return;
+    e.stopPropagation();
     updateStick(e.clientX, e.clientY);
   };
 
@@ -1900,6 +1927,20 @@ export function GenesisChapterEngine({
       joystickRef.current = { x: 0, y: 0 };
       setJoystickKnob({ x: 0, y: 0 });
     }
+  };
+
+  const triggerInteractPress = (fromPointer: boolean) => {
+    const now = performance.now();
+    if (!fromPointer && now - touchInteractStampRef.current < 350) return;
+    if (fromPointer) touchInteractStampRef.current = now;
+    interactTriggerRef.current = true;
+  };
+
+  const triggerJumpPress = (fromPointer: boolean) => {
+    const now = performance.now();
+    if (!fromPointer && now - touchJumpStampRef.current < 350) return;
+    if (fromPointer) touchJumpStampRef.current = now;
+    jumpTriggerRef.current = true;
   };
 
   const updateStick = (clientX: number, clientY: number) => {
@@ -1917,15 +1958,9 @@ export function GenesisChapterEngine({
     joystickRef.current = { x: kx / maxR, y: ky / maxR };
   };
 
-  const activeScriptureEntry: CustomChapterText | undefined =
-    savedChapterText ??
-    (loadedScripture
-      ? {
-          text: loadedScripture.text,
-          label: loadedScripture.label,
-          updatedAt: '',
-        }
-      : undefined);
+  void savedChapterText;
+  void onSaveChapterText;
+  void onClearChapterText;
 
   const verbLabel = sceneConfig.isGenesis1 ? 'Witness' : 'Explore';
 
@@ -1992,10 +2027,10 @@ export function GenesisChapterEngine({
             type="button"
             onClick={() => setShowChapterReader(true)}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-[#f5f0e6] hover:bg-[#1c2230]"
-            title={`Read ${sceneConfig.title}`}
+            title={`Open Story & Dialogue Log for ${sceneConfig.title}`}
           >
             <BookOpen className="h-3.5 w-3.5 text-[#d4a853]" aria-hidden="true" />
-            <span className="hidden sm:inline">Text</span>
+            <span className="hidden sm:inline">Story Log</span>
           </button>
           <button
             type="button"
@@ -2053,12 +2088,17 @@ export function GenesisChapterEngine({
         </div>
       </div>
 
-      {/* Contextual Interact Prompt (Beacons, Humans, Animals, Sea & World Objects) */}
+      {/* Contextual Interact Prompt (Beacons, Humans, Landmarks, Animals, Sea & World Objects) */}
       {(nearbyDay !== null || nearbyInteraction !== null) && !activeMissionModal && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-32">
+        <div
+          className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center ${
+            hudExpanded ? 'bottom-44 sm:bottom-32' : 'bottom-16 sm:bottom-20'
+          }`}
+        >
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              e.stopPropagation();
               if (nearbyDay !== null) {
                 openMissionBeacon(nearbyDay);
               } else if (nearbyInteraction !== null) {
@@ -2066,13 +2106,17 @@ export function GenesisChapterEngine({
                   celebratePulseRef.current = 1.25;
                   showWorldGreeting(nearbyInteraction);
                   void narratorVoice.speak(nearbyInteraction.message, `npc_${nearbyInteraction.id}`);
+                } else if (nearbyInteraction.id === envProfile.landmarkInteraction.id) {
+                  celebratePulseRef.current = 1.1;
+                  showWorldGreeting(nearbyInteraction);
+                  void narratorVoice.speak(nearbyInteraction.message, `lm_${nearbyInteraction.id}`);
                 } else {
                   const triggered = livingWorldRef.current?.triggerInteraction(nearbyInteraction.id);
                   if (triggered) showWorldGreeting(triggered);
                 }
               }
             }}
-            className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d4a853] bg-[#0e1117]/92 px-4 py-2.5 text-sm font-semibold text-[#f5f0e6] transition-transform hover:scale-[1.02]"
+            className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d4a853] bg-[#0e1117]/92 px-4 py-2.5 text-sm font-semibold text-[#f5f0e6] transition-transform hover:scale-[1.02] active:scale-95"
           >
             <Sparkles className="h-4 w-4 text-[#d4a853]" aria-hidden="true" />
             <span>
@@ -2085,22 +2129,36 @@ export function GenesisChapterEngine({
         </div>
       )}
 
-      {/* Living World Interaction Toast (Humans, Animals, Spring, Altar & Boat) */}
+      {/* Living World Human/Narrator Dialogue Exchange Toast */}
       {interactionToast && !activeMissionModal && (
         <div className="pointer-events-none absolute inset-x-0 top-20 z-20 flex justify-center px-4">
-          <div className="pointer-events-auto flex max-w-md items-start justify-between gap-3 rounded-lg border border-[#d4a853]/65 bg-[#151a24]/95 px-4 py-3 text-left">
-            <div>
+          <div className="pointer-events-auto flex w-full max-w-md items-start justify-between gap-3 rounded-lg border border-[#d4a853]/65 bg-[#151a24]/95 px-4 py-3 text-left">
+            <div className="space-y-1.5">
               <p className="text-[11px] font-semibold uppercase tracking-wide text-[#d4a853]">
-                {interactionToast.name}
+                {interactionToast.title}
               </p>
-              <p className="mt-0.5 text-xs leading-relaxed text-[#ece6da]">
-                {interactionToast.message}
-              </p>
+              {interactionToast.lines.map((line) => (
+                <p
+                  key={line.id}
+                  className={`text-xs leading-relaxed ${
+                    line.role === 'narrator'
+                      ? 'italic text-[#d9d2c4]'
+                      : line.role === 'traveler'
+                      ? 'text-[#e8c36c]'
+                      : 'text-[#f5f0e6]'
+                  }`}
+                >
+                  <span className="font-semibold text-[#d4a853]">
+                    {line.role === 'traveler' ? 'You' : line.speaker}:
+                  </span>{' '}
+                  {line.role === 'narrator' ? line.text : `“${line.text}”`}
+                </p>
+              ))}
             </div>
             <button
               type="button"
               onClick={() => setInteractionToast(null)}
-              className="cursor-pointer rounded border border-[#f5f0e6]/15 px-2 py-1 text-[10px] font-medium text-[#b5ae9e] hover:text-[#f5f0e6]"
+              className="shrink-0 cursor-pointer rounded border border-[#f5f0e6]/15 px-2 py-1 text-[10px] font-medium text-[#b5ae9e] hover:text-[#f5f0e6]"
             >
               Close
             </button>
@@ -2126,7 +2184,7 @@ export function GenesisChapterEngine({
         </div>
       )}
 
-      {/* Android Virtual Touch Controls */}
+      {/* Android Virtual Touch Controls (z-30 lifted clear above the bottom objective dock) */}
       {controlMode === 'android' && !activeMissionModal && !showChapterReader && (
         <>
           <div
@@ -2134,38 +2192,59 @@ export function GenesisChapterEngine({
             onPointerMove={handleStickMove}
             onPointerUp={handleStickUp}
             onPointerCancel={handleStickUp}
-            className="touch-game-control absolute bottom-20 left-5 z-20 flex h-28 w-28 items-center justify-center rounded-full border border-[#f5f0e6]/25 bg-[#0e1117]/65 sm:bottom-24 sm:left-8"
+            onLostPointerCapture={handleStickUp}
+            className={`touch-game-control absolute left-5 z-30 flex h-28 w-28 items-center justify-center rounded-full border border-[#f5f0e6]/25 bg-[#0e1117]/70 sm:left-8 ${
+              hudExpanded ? 'bottom-44 sm:bottom-28' : 'bottom-14 sm:bottom-16'
+            }`}
             aria-label="Virtual movement joystick"
           >
             <div
-              className="h-12 w-12 rounded-full border border-[#d4a853] bg-[#d4a853]/35"
+              className="pointer-events-none h-12 w-12 rounded-full border border-[#d4a853] bg-[#d4a853]/35"
               style={{
                 transform: `translate(${joystickKnob.x}px, ${joystickKnob.y}px)`,
               }}
             />
           </div>
 
-          <div className="absolute bottom-20 right-5 z-20 flex flex-col gap-3 sm:bottom-24 sm:right-8">
+          <div
+            className={`absolute right-5 z-30 flex flex-col gap-3 sm:right-8 ${
+              hudExpanded ? 'bottom-44 sm:bottom-28' : 'bottom-14 sm:bottom-16'
+            }`}
+          >
             <button
               type="button"
-              onPointerDown={() => {
-                interactTriggerRef.current = true;
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (nearbyDay !== null || nearbyInteraction !== null) {
+                  triggerInteractPress(true);
+                }
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (nearbyDay !== null || nearbyInteraction !== null) {
+                  triggerInteractPress(false);
+                }
               }}
               disabled={nearbyDay === null && nearbyInteraction === null}
-              className={`touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border text-xs font-semibold ${
+              className={`touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border text-xs font-semibold transition-transform active:scale-95 disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100 ${
                 nearbyDay !== null || nearbyInteraction !== null
-                  ? 'border-[#d4a853] bg-[#d4a853] text-[#0e1117]'
-                  : 'border-[#f5f0e6]/20 bg-[#0e1117]/75 text-[#b5ae9e]'
+                  ? 'border-[#d4a853] bg-[#d4a853] text-[#0e1117] active:bg-[#e2bc6f]'
+                  : 'border-[#f5f0e6]/20 bg-[#0e1117]/80 text-[#b5ae9e]'
               }`}
             >
               {nearbyDay !== null ? verbLabel : nearbyInteraction ? nearbyInteraction.actionLabel : verbLabel}
             </button>
             <button
               type="button"
-              onPointerDown={() => {
-                jumpTriggerRef.current = true;
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                triggerJumpPress(true);
               }}
-              className="touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border border-[#f5f0e6]/25 bg-[#0e1117]/80 text-xs font-semibold text-[#f5f0e6] active:bg-[#1c2230]"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerJumpPress(false);
+              }}
+              className="touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border border-[#f5f0e6]/25 bg-[#0e1117]/85 text-xs font-semibold text-[#f5f0e6] transition-transform active:scale-95 active:bg-[#2a3142]"
             >
               Jump
             </button>
@@ -2259,30 +2338,39 @@ export function GenesisChapterEngine({
         )}
       </div>
 
-      {/* Unified Sign & Wonder Beacon Overlay Modal (All 66 Books / 1,189 Chapters) */}
+      {/* Unified Story & Human Dialogue Beacon Overlay Modal (Zero Raw Scripture in 3D Mode) */}
       {activeMissionModal && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0e1117]/75 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-6 sm:p-7">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0e1117]/78 p-4">
+          <div className="w-full max-w-xl rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-5 sm:p-6">
             <p className="text-xs font-medium text-[#d4a853] tabular-nums">
-              {activeMissionModal.nkjvRef} · {sceneConfig.stationNoun} {activeMissionModal.day} of {totalObjectives}
+              {formatStorySceneLabel(
+                sceneConfig.bookName,
+                chapter,
+                sceneConfig.stationNoun,
+                activeMissionModal.day,
+                totalObjectives
+              )}
             </p>
             <h2 className="font-display mt-1 text-2xl font-semibold text-[#f5f0e6]">
               {activeMissionModal.title}
             </h2>
-            <p className="mt-1 text-xs text-[#b5ae9e]">{activeMissionModal.subtitle}</p>
-            <div className="mt-3">
-              <NarrationBar
+            <p className="mt-0.5 text-xs text-[#b5ae9e]">
+              {envProfile.biomeLabel} · {activeMissionModal.subtitle}
+            </p>
+            <div className="mt-3.5">
+              <StoryDialogueView
                 clipId={`${bookId}_${chapter}_station_${activeMissionModal.day}`}
-                text={activeMissionModal.retelling}
-                label={`Listen · ${sceneConfig.stationNoun} ${activeMissionModal.day}`}
-                compact
+                lines={buildMissionDialogue(
+                  bookId,
+                  sceneConfig.bookName,
+                  chapter,
+                  activeMissionModal
+                )}
+                listenLabel={`Play Scene · ${sceneConfig.stationNoun} ${activeMissionModal.day}`}
                 onComplete={handleMissionNarrationComplete}
               />
             </div>
-            <div className="mt-4 max-h-[34vh] overflow-y-auto pr-2 text-sm leading-relaxed text-[#e6dfd3]">
-              {activeMissionModal.retelling}
-            </div>
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -2322,15 +2410,17 @@ export function GenesisChapterEngine({
         </div>
       )}
 
-      {/* Lazy-Loaded Chapter Scripture Reader / Editor Modal */}
+      {/* Full Chapter Story & Dialogue Log Modal (Narrator + Human Dialogue Recap) */}
       {showChapterReader && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0e1117]/82 p-4">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0e1117]/82 p-4">
           <div className="w-full max-w-2xl rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs text-[#d4a853]">{sceneConfig.nkjvRef}</p>
+                <p className="text-xs text-[#d4a853]">
+                  {envProfile.biomeLabel} · Story &amp; Dialogue Log
+                </p>
                 <h2 className="font-display text-xl font-semibold text-[#f5f0e6]">
-                  {sceneConfig.isGenesis1 ? 'The History of Creation' : sceneConfig.title}
+                  {sceneConfig.isGenesis1 ? 'The Dawn of Creation' : sceneConfig.title}
                 </h2>
               </div>
               <button
@@ -2344,17 +2434,14 @@ export function GenesisChapterEngine({
                 Close
               </button>
             </div>
-            {loadingScripture && !activeScriptureEntry ? (
-              <div className="py-10 text-center text-xs text-[#b5ae9e]">
-                Loading chapter scripture…
-              </div>
-            ) : (
-              <ChapterTextEditor
-                nkjvRef={sceneConfig.nkjvRef}
-                compact
-                savedEntry={activeScriptureEntry}
-              />
-            )}
+            <StoryDialogueView
+              clipId={`${bookId}_${chapter}_story_log`}
+              lines={chapterMissions.flatMap((m) =>
+                buildMissionDialogue(bookId, sceneConfig.bookName, chapter, m)
+              )}
+              listenLabel="Play Full Story"
+              compact
+            />
           </div>
         </div>
       )}

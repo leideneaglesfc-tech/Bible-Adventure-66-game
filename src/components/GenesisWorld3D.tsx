@@ -14,14 +14,17 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { GENESIS_1_FULL_TEXT, GENESIS_1_MISSIONS } from '../data/bibleCatalog';
+import { GENESIS_1_MISSIONS } from '../data/bibleCatalog';
+import {
+  buildMissionDialogue,
+  formatStorySceneLabel,
+} from '../data/storyDialogueBuilder';
 import { SceneManager } from '../engine/SceneManager';
 import { ControlMode, CreationMission, GraphicsQuality } from '../types/game';
 import { soundEngine } from '../utils/audio';
 import { narrationManager } from '../utils/narration';
 import { CustomChapterText } from '../utils/storage';
-import { ChapterTextEditor } from './ChapterTextEditor';
-import { NarrationBar } from './NarrationBar';
+import { StoryDialogueView } from './StoryDialogueView';
 
 interface GenesisWorld3DProps {
   controlMode: ControlMode;
@@ -374,6 +377,8 @@ export function GenesisWorld3D({
   const unlockedDaysRef = useRef<number[]>([]);
   const interactTriggerRef = useRef<boolean>(false);
   const jumpTriggerRef = useRef<boolean>(false);
+  const touchInteractStampRef = useRef<number>(0);
+  const touchJumpStampRef = useRef<number>(0);
   const joystickRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const modalOpenRef = useRef<boolean>(false);
   const joystickOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
@@ -832,6 +837,11 @@ export function GenesisWorld3D({
 
     // Input listeners
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'A') {
+        return;
+      }
       const code = e.code;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(code)) {
         e.preventDefault();
@@ -1184,7 +1194,12 @@ export function GenesisWorld3D({
 
   // Android virtual thumbstick handlers
   const handleStickDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    e.currentTarget.setPointerCapture(e.pointerId);
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // Some browsers reject capture on synthetic or cancelled pointers
+    }
     const rect = e.currentTarget.getBoundingClientRect();
     joystickOriginRef.current = {
       id: e.pointerId,
@@ -1196,15 +1211,31 @@ export function GenesisWorld3D({
 
   const handleStickMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!joystickOriginRef.current || joystickOriginRef.current.id !== e.pointerId) return;
+    e.stopPropagation();
     updateStick(e.clientX, e.clientY);
   };
 
   const handleStickUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
     if (joystickOriginRef.current?.id === e.pointerId) {
       joystickOriginRef.current = null;
       joystickRef.current = { x: 0, y: 0 };
       setJoystickKnob({ x: 0, y: 0 });
     }
+  };
+
+  const triggerInteractPress = (fromPointer: boolean) => {
+    const now = performance.now();
+    if (!fromPointer && now - touchInteractStampRef.current < 450) return;
+    if (fromPointer) touchInteractStampRef.current = now;
+    interactTriggerRef.current = true;
+  };
+
+  const triggerJumpPress = (fromPointer: boolean) => {
+    const now = performance.now();
+    if (!fromPointer && now - touchJumpStampRef.current < 450) return;
+    if (fromPointer) touchJumpStampRef.current = now;
+    jumpTriggerRef.current = true;
   };
 
   const updateStick = (clientX: number, clientY: number) => {
@@ -1272,10 +1303,10 @@ export function GenesisWorld3D({
             type="button"
             onClick={() => setShowChapterReader(true)}
             className="inline-flex cursor-pointer items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium text-[#f5f0e6] hover:bg-[#1c2230]"
-            title="Read Genesis Chapter 1"
+            title="Open Genesis 1 Story & Dialogue Log"
           >
             <BookOpen className="h-3.5 w-3.5 text-[#d4a853]" aria-hidden="true" />
-            <span className="hidden sm:inline">Text</span>
+            <span className="hidden sm:inline">Story Log</span>
           </button>
           <button
             type="button"
@@ -1324,13 +1355,17 @@ export function GenesisWorld3D({
 
       {/* Contextual Interact Prompt (PC / Touch) */}
       {nearbyDay !== null && !activeMissionModal && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-28 z-20 flex justify-center sm:bottom-32">
+        <div
+          className={`pointer-events-none absolute inset-x-0 z-30 flex justify-center transition-all ${
+            hudExpanded ? 'bottom-44 sm:bottom-32' : 'bottom-16 sm:bottom-20'
+          }`}
+        >
           <button
             type="button"
             onClick={() => {
               if (nearbyDay !== null) activateDay(nearbyDay);
             }}
-            className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d4a853] bg-[#0e1117]/92 px-4 py-2.5 text-sm font-semibold text-[#f5f0e6] transition-transform hover:scale-[1.02]"
+            className="pointer-events-auto inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[#d4a853] bg-[#0e1117]/92 px-4 py-2.5 text-sm font-semibold text-[#f5f0e6] transition-transform hover:scale-[1.02] active:scale-95"
           >
             <Sparkles className="h-4 w-4 text-[#d4a853]" aria-hidden="true" />
             <span>
@@ -1366,38 +1401,55 @@ export function GenesisWorld3D({
             onPointerMove={handleStickMove}
             onPointerUp={handleStickUp}
             onPointerCancel={handleStickUp}
-            className="touch-game-control absolute bottom-20 left-5 z-20 flex h-28 w-28 items-center justify-center rounded-full border border-[#f5f0e6]/25 bg-[#0e1117]/65 sm:bottom-24 sm:left-8"
+            onLostPointerCapture={handleStickUp}
+            className={`touch-game-control absolute left-5 z-30 flex h-28 w-28 items-center justify-center rounded-full border border-[#f5f0e6]/25 bg-[#0e1117]/65 transition-all sm:left-8 ${
+              hudExpanded ? 'bottom-44 sm:bottom-28' : 'bottom-14 sm:bottom-16'
+            }`}
             aria-label="Virtual movement joystick"
           >
             <div
-              className="h-12 w-12 rounded-full border border-[#d4a853] bg-[#d4a853]/35"
+              className="pointer-events-none h-12 w-12 rounded-full border border-[#d4a853] bg-[#d4a853]/35"
               style={{
                 transform: `translate(${joystickKnob.x}px, ${joystickKnob.y}px)`,
               }}
             />
           </div>
 
-          <div className="absolute bottom-20 right-5 z-20 flex flex-col gap-3 sm:bottom-24 sm:right-8">
+          <div
+            className={`absolute right-5 z-30 flex flex-col gap-3 transition-all sm:right-8 ${
+              hudExpanded ? 'bottom-44 sm:bottom-28' : 'bottom-14 sm:bottom-16'
+            }`}
+          >
             <button
               type="button"
-              onPointerDown={() => {
-                interactTriggerRef.current = true;
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (nearbyDay !== null) triggerInteractPress(true);
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (nearbyDay !== null) triggerInteractPress(false);
               }}
               disabled={nearbyDay === null}
-              className={`touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border text-xs font-semibold ${
+              className={`touch-game-control flex h-14 w-20 items-center justify-center rounded-lg border text-xs font-semibold transition-transform active:scale-95 ${
                 nearbyDay !== null
-                  ? 'border-[#d4a853] bg-[#d4a853] text-[#0e1117]'
-                  : 'border-[#f5f0e6]/20 bg-[#0e1117]/75 text-[#b5ae9e]'
+                  ? 'cursor-pointer border-[#d4a853] bg-[#d4a853] text-[#0e1117]'
+                  : 'cursor-not-allowed border-[#f5f0e6]/20 bg-[#0e1117]/75 text-[#b5ae9e] opacity-70'
               }`}
             >
               Witness
             </button>
             <button
               type="button"
-              onPointerDown={() => {
-                jumpTriggerRef.current = true;
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                triggerJumpPress(true);
               }}
-              className="touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border border-[#f5f0e6]/25 bg-[#0e1117]/80 text-xs font-semibold text-[#f5f0e6] active:bg-[#1c2230]"
+              onClick={(e) => {
+                e.stopPropagation();
+                triggerJumpPress(false);
+              }}
+              className="touch-game-control flex h-14 w-20 cursor-pointer items-center justify-center rounded-lg border border-[#f5f0e6]/25 bg-[#0e1117]/80 text-xs font-semibold text-[#f5f0e6] transition-transform active:scale-95 active:bg-[#1c2230]"
             >
               Jump
             </button>
@@ -1487,32 +1539,25 @@ export function GenesisWorld3D({
         )}
       </div>
 
-      {/* Creation Day Story Retelling Overlay */}
+      {/* Creation Day Story & Human Dialogue Overlay (Zero Raw Scripture in 3D Mode) */}
       {activeMissionModal && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0e1117]/75 p-4">
-          <div className="w-full max-w-lg rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-6 sm:p-7">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0e1117]/78 p-4">
+          <div className="w-full max-w-xl rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-5 sm:p-6">
             <p className="text-xs font-medium text-[#d4a853]">
-              {activeMissionModal.nkjvRef} · Creation Day {activeMissionModal.day} of 6
+              {formatStorySceneLabel('Genesis', 1, 'Day', activeMissionModal.day, 6)}
             </p>
             <h2 className="font-display mt-1 text-2xl font-semibold text-[#f5f0e6]">
               {activeMissionModal.title}
             </h2>
-            <p className="mt-1 text-xs text-[#b5ae9e]">{activeMissionModal.subtitle}</p>
-            <div className="mt-3">
-              <NarrationBar
+            <p className="mt-0.5 text-xs text-[#b5ae9e]">{activeMissionModal.subtitle}</p>
+            <div className="mt-3.5">
+              <StoryDialogueView
                 clipId={`genesis1_day_${activeMissionModal.day}`}
-                text={activeMissionModal.retelling}
-                label={`Listen · Day ${activeMissionModal.day}`}
-                compact
+                lines={buildMissionDialogue('genesis', 'Genesis', 1, activeMissionModal)}
+                listenLabel={`Play Scene · Day ${activeMissionModal.day}`}
               />
             </div>
-            <div className="mt-4 max-h-[36vh] overflow-y-auto pr-2 text-sm leading-relaxed text-[#e6dfd3]">
-              {activeMissionModal.retelling}
-            </div>
-            <p className="mt-3 text-[11px] text-[#b5ae9e]">
-              Genesis 1 passage text provided for Chapter 1.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-end gap-3">
               {allDaysComplete ? (
                 <>
                   <button
@@ -1547,15 +1592,15 @@ export function GenesisWorld3D({
         </div>
       )}
 
-      {/* Full Chapter 1 Scripture Reader / Editor Modal */}
+      {/* Full Genesis 1 Story & Dialogue Log Modal */}
       {showChapterReader && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#0e1117]/82 p-4">
+        <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#0e1117]/82 p-4">
           <div className="w-full max-w-2xl rounded-xl border border-[#d4a853]/45 bg-[#151a24] p-5 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-3">
               <div>
-                <p className="text-xs text-[#d4a853]">Genesis 1:1–31</p>
+                <p className="text-xs text-[#d4a853]">Dawn of Creation · Story &amp; Dialogue Log</p>
                 <h2 className="font-display text-xl font-semibold text-[#f5f0e6]">
-                  The History of Creation
+                  The Dawn of Creation
                 </h2>
               </div>
               <button
@@ -1566,16 +1611,13 @@ export function GenesisWorld3D({
                 Close
               </button>
             </div>
-            <ChapterTextEditor
-              nkjvRef="Genesis 1:1–31 (NKJV)"
+            <StoryDialogueView
+              clipId="genesis1_story_log"
+              lines={GENESIS_1_MISSIONS.flatMap((m) =>
+                buildMissionDialogue('genesis', 'Genesis', 1, m)
+              )}
+              listenLabel="Play Full Story"
               compact
-              savedEntry={
-                savedChapterText ?? {
-                  text: GENESIS_1_FULL_TEXT,
-                  label: 'Genesis 1 (Provided Text)',
-                  updatedAt: '',
-                }
-              }
             />
           </div>
         </div>
